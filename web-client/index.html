@@ -2,226 +2,397 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CampusSlot — Campus Resource Booking & Governance</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#143d47" />
+  <title>CampusSlot — Campus Space Booking &amp; Verification</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Sticky Top App Bar -->
   <header class="topbar">
-    <div class="brand">
-      <span class="logo">CS</span>
-      <div>
-        <h1>CampusSlot</h1>
-        <small>Resource Booking, Governance &amp; Security Desk</small>
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M3 10h18M9 4v6M15 4v6" />
+          </svg>
+        </span>
+        <div class="brand-text">
+          <span class="brand-name">CampusSlot</span>
+          <span class="brand-sub">Space Booking &amp; Governance</span>
+        </div>
       </div>
-    </div>
-    <div id="userBar" class="user-bar hidden">
-      <span id="userInfo"></span>
-      <span id="roleBadge" class="badge"></span>
-      <button id="logoutBtn" class="btn btn-secondary">Logout</button>
+
+      <div id="userBar" class="user-bar hidden">
+        <span id="roleBadge" class="badge role-badge"></span>
+        <span id="userInfo" class="user-info"></span>
+        <button id="logoutBtn" type="button" class="icon-btn" aria-label="Sign out" title="Sign out">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span class="btn-label-desktop">Sign out</span>
+        </button>
+      </div>
     </div>
   </header>
 
-  <main class="container">
-    <div id="toast" class="toast hidden"></div>
+  <!-- Toast feedback -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-    <!-- Auth View -->
-    <section id="authSection" class="card auth-card">
-      <div class="tabs-inline">
-        <button class="tab-btn active" data-auth-tab="login">Sign In</button>
-        <button class="tab-btn" data-auth-tab="register">Register Student</button>
+  <!-- Authentication View -->
+  <main id="authSection" class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-head">
+        <h1>Reserve rooms, labs, and seats</h1>
+        <p class="muted">Sign in with your campus account to book spaces, manage approvals, or verify QR passes.</p>
       </div>
 
-      <form id="loginForm" class="form-grid">
-        <label>Email <input id="loginEmail" type="email" required placeholder="student@campus.edu" /></label>
-        <label>Password <input id="loginPassword" type="password" required placeholder="Campus@123" /></label>
-        <button type="submit" class="btn btn-primary">Sign In</button>
+      <div class="segmented" role="tablist" aria-label="Authentication mode">
+        <button type="button" class="seg-btn active" role="tab" aria-selected="true" data-auth-tab="login">Sign in</button>
+        <button type="button" class="seg-btn" role="tab" aria-selected="false" data-auth-tab="register">Register</button>
+      </div>
+
+      <form id="loginForm" class="stack-form">
+        <label class="field">
+          <span>Campus email</span>
+          <input id="loginEmail" type="email" autocomplete="email" required placeholder="student@campus.edu" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter password" />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Sign in</button>
       </form>
 
-      <div class="demo-accounts">
-        <small>Quick demo sign-in (password: <code>Campus@123</code>)</small>
-        <div class="chip-row">
-          <button type="button" class="chip" data-demo="student@campus.edu">STUDENT</button>
-          <button type="button" class="chip" data-demo="clublead@campus.edu">CLUB_LEAD</button>
-          <button type="button" class="chip" data-demo="faculty@campus.edu">FACULTY</button>
-          <button type="button" class="chip" data-demo="security@campus.edu">SECURITY</button>
-          <button type="button" class="chip" data-demo="admin@campus.edu">ADMIN</button>
+      <div class="demo-picker">
+        <p class="demo-label">Demo accounts (password: <code>Campus@123</code>)</p>
+        <div class="chip-grid">
+          <button type="button" class="chip" data-demo="student@campus.edu">Student</button>
+          <button type="button" class="chip" data-demo="clublead@campus.edu">Club Lead</button>
+          <button type="button" class="chip" data-demo="faculty@campus.edu">Faculty</button>
+          <button type="button" class="chip" data-demo="security@campus.edu">Security</button>
+          <button type="button" class="chip" data-demo="admin@campus.edu">Admin</button>
         </div>
       </div>
 
-      <form id="registerForm" class="form-grid hidden">
-        <label>Full Name <input id="regName" required /></label>
-        <label>Campus Email <input id="regEmail" type="email" required placeholder="you@campus.edu" /></label>
-        <label>Department <input id="regDept" placeholder="Computer Science" /></label>
-        <label>Password <input id="regPassword" type="password" minlength="8" required /></label>
-        <button type="submit" class="btn btn-primary">Create Student Account</button>
+      <form id="registerForm" class="stack-form hidden">
+        <label class="field">
+          <span>Full name</span>
+          <input id="regName" autocomplete="name" required placeholder="Priya Nair" />
+        </label>
+        <label class="field">
+          <span>Campus email</span>
+          <input id="regEmail" type="email" autocomplete="email" required placeholder="you@campus.edu" />
+        </label>
+        <label class="field">
+          <span>Department</span>
+          <input id="regDept" placeholder="Computer Science" />
+        </label>
+        <label class="field">
+          <span>Password (min. 8 characters)</span>
+          <input id="regPassword" type="password" autocomplete="new-password" minlength="8" required />
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Create student account</button>
       </form>
-    </section>
+    </div>
+  </main>
 
-    <!-- App View -->
-    <section id="appSection" class="hidden">
-      <nav class="nav-tabs">
-        <button class="nav-btn active" data-view="explore">Explore &amp; Book</button>
-        <button class="nav-btn" data-view="bookings">My Bookings</button>
-        <button class="nav-btn hidden" id="navApprovals" data-view="approvals">Club Approvals</button>
-        <button class="nav-btn hidden" id="navSecurity" data-view="security">Security Desk &amp; QR</button>
-        <button class="nav-btn hidden" id="navAdmin" data-view="admin">Admin &amp; Audit</button>
-      </nav>
-
-      <!-- Explore & Smart Search -->
-      <div id="view-explore" class="view-panel">
-        <div class="card">
-          <h2>Smart Availability Search</h2>
-          <form id="smartSearchForm" class="row-form">
-            <input id="smartQuery" placeholder="Try: quiet lab with 30 PCs and projector next Tuesday 2 to 4 pm" />
-            <button type="submit" class="btn btn-primary">Smart Search</button>
-          </form>
-          <div id="smartMeta" class="smart-meta hidden"></div>
-        </div>
-
-        <div class="card">
-          <h2>Directory Filters</h2>
-          <form id="filterForm" class="filter-grid">
-            <label>Type
-              <select id="filterType">
-                <option value="">Any</option>
-                <option value="LAB_SEAT">LAB_SEAT</option>
-                <option value="STUDY_ROOM">STUDY_ROOM</option>
-                <option value="LAB">LAB</option>
-                <option value="CLASSROOM">CLASSROOM</option>
-                <option value="SEMINAR_HALL">SEMINAR_HALL</option>
-              </select>
-            </label>
-            <label>Min Capacity <input id="filterCap" type="number" min="1" /></label>
-            <label>Bookable Only
-              <select id="filterBookable">
-                <option value="true">Yes</option>
-                <option value="false">All Rooms</option>
-              </select>
-            </label>
-            <button type="submit" class="btn btn-secondary">Filter</button>
-          </form>
-          <div id="resourcesList" class="resource-grid"></div>
-        </div>
-
-        <div id="bookingPanel" class="card hidden">
-          <div class="panel-header">
-            <h2 id="bookingPanelTitle">Reserve Resource</h2>
-            <button id="closeBookingPanel" class="btn btn-secondary btn-sm">Close</button>
-          </div>
-          <form id="holdForm" class="filter-grid">
-            <input type="hidden" id="holdResourceId" />
-            <label>Start (Local) <input id="holdStart" type="datetime-local" required /></label>
-            <label>End (Local) <input id="holdEnd" type="datetime-local" required /></label>
-            <label>Purpose <input id="holdPurpose" placeholder="Required for CLUB_LEAD" /></label>
-            <button type="submit" class="btn btn-primary">Hold Slot (5 min)</button>
-          </form>
-          <div id="activeHoldBox" class="hold-box hidden"></div>
-          <div id="preemptBox" class="preempt-box hidden"></div>
-          <div id="scheduleBox" class="schedule-box"></div>
-        </div>
+  <!-- Authenticated App Shell -->
+  <div id="appSection" class="app-shell hidden">
+    <!-- Navigation (fixed bottom bar on mobile, top rail on desktop) -->
+    <nav class="app-nav" aria-label="Primary navigation">
+      <div class="app-nav-inner">
+        <button type="button" class="nav-btn active" data-view="explore">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <span>Explore</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="bookings">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span>Bookings</span>
+        </button>
+        <button type="button" class="nav-btn hidden" id="navApprovals" data-view="approvals">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 11l3 3L22 4" /><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+          </svg>
+          <span>Approvals</span>
+        </button>
+        <button type="button" class="nav-btn hidden" id="navSecurity" data-view="security">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M9 12l2 2 4-4" />
+          </svg>
+          <span>Security</span>
+        </button>
+        <button type="button" class="nav-btn hidden" id="navAdmin" data-view="admin">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" />
+          </svg>
+          <span>Admin</span>
+        </button>
       </div>
+    </nav>
 
-      <!-- My Bookings -->
-      <div id="view-bookings" class="view-panel hidden">
-        <div class="card">
-          <div class="panel-header">
-            <h2>My Bookings</h2>
-            <button id="refreshBookingsBtn" class="btn btn-secondary btn-sm">Refresh</button>
-          </div>
-          <div id="myBookingsList"></div>
-        </div>
-      </div>
-
-      <!-- Club Approvals -->
-      <div id="view-approvals" class="view-panel hidden">
-        <div class="card">
-          <div class="panel-header">
-            <h2>Pending Club Requests</h2>
-            <button id="refreshApprovalsBtn" class="btn btn-secondary btn-sm">Refresh</button>
-          </div>
-          <div id="approvalsList"></div>
-        </div>
-      </div>
-
-      <!-- Security Desk & QR Verification -->
-      <div id="view-security" class="view-panel hidden">
-        <div class="two-col">
-          <div class="card">
-            <h2>Verify Reservation QR / Code</h2>
-            <form id="verifyQrForm" class="form-grid">
-              <label>QR Token (<code>CS1.&lt;id&gt;.&lt;nonce&gt;.&lt;sig&gt;</code>)
-                <textarea id="verifyToken" rows="3" placeholder="Paste scanned QR token..."></textarea>
-              </label>
-              <div class="or-divider">OR Manual Fallback</div>
-              <div class="row-2">
-                <label>Booking ID <input id="verifyBookingId" type="number" /></label>
-                <label>Manual Code <input id="verifyManualCode" placeholder="ABCD-1234" /></label>
-              </div>
-              <label>Expected Room Code (optional) <input id="verifyRoomCode" placeholder="CSE-LAB-302" /></label>
-              <label class="checkbox-label">
-                <input id="verifyRecordCheckIn" type="checkbox" checked />
-                Record check-in on valid verification
-              </label>
-              <button type="submit" class="btn btn-primary">Verify Pass</button>
-            </form>
-            <div id="verifyResult" class="verify-result hidden"></div>
-          </div>
-
-          <div class="card">
-            <div class="panel-header">
-              <h2>Who Has the Room?</h2>
-              <button id="refreshOccupancyBtn" class="btn btn-secondary btn-sm">Refresh Active</button>
+    <main class="workspace">
+      <!-- EXPLORE & BOOK -->
+      <section id="view-explore" class="view-panel">
+        <div class="explore-layout">
+          <div class="explore-main">
+            <div class="section-head">
+              <h1>Find a space</h1>
+              <p class="muted">Describe what you need in plain language or filter by type and capacity.</p>
             </div>
-            <form id="roomLookupForm" class="row-form">
-              <input id="lookupRoomCode" placeholder="Room code e.g. CSE-LAB-302" />
-              <button type="submit" class="btn btn-secondary">Inspect Room</button>
+
+            <form id="smartSearchForm" class="search-bar" role="search">
+              <label class="sr-only" for="smartQuery">Smart availability search</label>
+              <input id="smartQuery" type="search" placeholder="Lab with 30 PCs and projector next Tue 2–4 pm" />
+              <button type="submit" class="btn btn-primary">Search</button>
             </form>
-            <div id="roomOccupancyDetail"></div>
-            <h3 class="mt">Currently Occupied Campus-Wide</h3>
-            <div id="activeOccupancyList"></div>
+            <div id="smartMeta" class="callout hidden"></div>
+
+            <form id="filterForm" class="filter-row">
+              <label class="field">
+                <span>Type</span>
+                <select id="filterType">
+                  <option value="">All types</option>
+                  <option value="LAB_SEAT">Lab seat</option>
+                  <option value="STUDY_ROOM">Study room</option>
+                  <option value="LAB">Whole lab</option>
+                  <option value="CLASSROOM">Classroom</option>
+                  <option value="SEMINAR_HALL">Seminar hall</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Min seats</span>
+                <input id="filterCap" type="number" min="1" inputmode="numeric" placeholder="Any" />
+              </label>
+              <label class="field">
+                <span>Scope</span>
+                <select id="filterBookable">
+                  <option value="true">Bookable by me</option>
+                  <option value="false">Full directory</option>
+                </select>
+              </label>
+              <button type="submit" class="btn btn-secondary">Apply</button>
+            </form>
+
+            <div id="resourcesList" class="resource-list" aria-live="polite"></div>
+          </div>
+
+          <!-- Desktop sticky inspector / Mobile bottom sheet backdrop -->
+          <div id="bookingSheetBackdrop" class="sheet-backdrop hidden"></div>
+          <aside id="bookingPanel" class="sheet hidden" aria-label="Reserve resource">
+            <div class="sheet-handle" aria-hidden="true"></div>
+            <div class="sheet-header">
+              <div>
+                <h2 id="bookingPanelTitle">Reserve resource</h2>
+                <p id="bookingPanelSub" class="muted mono-inline"></p>
+              </div>
+              <button id="closeBookingPanel" type="button" class="icon-btn" aria-label="Close reservation panel">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="sheet-body">
+              <div class="duration-presets" aria-label="Quick duration">
+                <span class="preset-label">Duration</span>
+                <button type="button" class="chip" data-duration="60">1 hr</button>
+                <button type="button" class="chip" data-duration="120">2 hrs</button>
+              </div>
+
+              <form id="holdForm" class="stack-form">
+                <input type="hidden" id="holdResourceId" />
+                <div class="field-row">
+                  <label class="field">
+                    <span>Start</span>
+                    <input id="holdStart" type="datetime-local" required />
+                  </label>
+                  <label class="field">
+                    <span>End</span>
+                    <input id="holdEnd" type="datetime-local" required />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Purpose (required for clubs)</span>
+                  <input id="holdPurpose" placeholder="e.g. Robotics workshop prep" />
+                </label>
+                <button type="submit" class="btn btn-primary btn-block">Hold slot for 5 minutes</button>
+              </form>
+
+              <div id="preemptBox" class="callout callout-danger hidden"></div>
+              <div id="scheduleBox" class="schedule-section"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- MY BOOKINGS -->
+      <section id="view-bookings" class="view-panel hidden">
+        <div class="panel-bar">
+          <div>
+            <h1>My bookings</h1>
+            <p class="muted">Open your QR pass for confirmed reservations to check in at the door.</p>
+          </div>
+          <button id="refreshBookingsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+        <div id="myBookingsList" class="data-list"></div>
+      </section>
+
+      <!-- CLUB APPROVALS -->
+      <section id="view-approvals" class="view-panel hidden">
+        <div class="panel-bar">
+          <div>
+            <h1>Pending approvals</h1>
+            <p class="muted">Review club booking requests. Rejections require a clear reason.</p>
+          </div>
+          <button id="refreshApprovalsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+        <div id="approvalsList" class="data-list"></div>
+      </section>
+
+      <!-- SECURITY DESK & QR VERIFICATION -->
+      <section id="view-security" class="view-panel hidden">
+        <div class="panel-bar">
+          <div>
+            <h1>Security desk</h1>
+            <p class="muted">Verify reservation QR passes and check live room occupancy.</p>
+          </div>
+          <button id="refreshOccupancyBtn" type="button" class="btn btn-secondary btn-sm">Refresh live</button>
+        </div>
+
+        <div class="security-layout">
+          <div class="surface-block">
+            <h2>Verify QR pass or code</h2>
+
+            <div class="scanner-actions">
+              <button id="startScanBtn" type="button" class="btn btn-primary">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <line x1="7" y1="12" x2="17" y2="12" />
+                </svg>
+                <span>Scan with camera</span>
+              </button>
+              <button id="pasteTokenBtn" type="button" class="btn btn-secondary">Paste token</button>
+            </div>
+
+            <div id="cameraScannerBox" class="camera-box hidden">
+              <video id="cameraVideo" playsinline muted></video>
+              <button id="stopScanBtn" type="button" class="btn btn-secondary btn-sm">Stop camera</button>
+            </div>
+
+            <form id="verifyQrForm" class="stack-form">
+              <label class="field">
+                <span>QR token</span>
+                <textarea id="verifyToken" rows="2" class="mono-input" placeholder="CS1.<bookingId>.<nonce>.<signature>"></textarea>
+              </label>
+
+              <div class="divider-label"><span>or manual fallback</span></div>
+
+              <div class="field-row">
+                <label class="field">
+                  <span>Booking ID</span>
+                  <input id="verifyBookingId" type="number" inputmode="numeric" placeholder="e.g. 42" />
+                </label>
+                <label class="field">
+                  <span>Manual code</span>
+                  <input id="verifyManualCode" class="mono-input" placeholder="ABCD-1234" autocomplete="off" autocapitalize="characters" />
+                </label>
+              </div>
+
+              <label class="field">
+                <span>Door / room code (optional)</span>
+                <input id="verifyRoomCode" class="mono-input" placeholder="CSE-LAB-302" autocapitalize="characters" />
+              </label>
+
+              <label class="toggle-row">
+                <input id="verifyRecordCheckIn" type="checkbox" checked />
+                <span>Record check-in when valid</span>
+              </label>
+
+              <button type="submit" class="btn btn-primary btn-block">Verify pass</button>
+            </form>
+
+            <div id="verifyResult" class="verdict hidden" role="status" aria-live="polite"></div>
+          </div>
+
+          <div class="surface-block">
+            <h2>Room occupancy lookup</h2>
+            <form id="roomLookupForm" class="search-bar compact">
+              <label class="sr-only" for="lookupRoomCode">Room code</label>
+              <input id="lookupRoomCode" class="mono-input" placeholder="Room code, e.g. CSE-LAB-302" autocapitalize="characters" />
+              <button type="submit" class="btn btn-secondary">Inspect</button>
+            </form>
+            <div id="roomOccupancyDetail" class="occupancy-detail"></div>
+
+            <h3 class="subsection-title">Currently occupied</h3>
+            <div id="activeOccupancyList" class="data-list"></div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Admin & Audit -->
-      <div id="view-admin" class="view-panel hidden">
-        <div class="card">
-          <h2>Import Semester Timetable (XML / XSD)</h2>
-          <form id="timetableForm" class="form-grid">
-            <textarea id="timetableXml" rows="7"><timetable semesterStart="2027-02-01" semesterEnd="2027-02-28" timezone="Asia/Kolkata">
+      <!-- ADMIN & AUDIT -->
+      <section id="view-admin" class="view-panel hidden">
+        <div class="panel-bar">
+          <div>
+            <h1>Admin &amp; audit trail</h1>
+            <p class="muted">Import XSD-validated semester timetables and inspect append-only audit logs.</p>
+          </div>
+        </div>
+
+        <div class="surface-block">
+          <h2>Import semester timetable (XML)</h2>
+          <form id="timetableForm" class="stack-form">
+            <label class="field">
+              <span>XML payload validated against <code>timetable.xsd</code></span>
+              <textarea id="timetableXml" rows="6" class="mono-input"><timetable semesterStart="2027-02-01" semesterEnd="2027-02-28" timezone="Asia/Kolkata">
   <slot room="CLASS-101" day="MON" start="09:00" end="11:00" course="CS301" />
   <exclusion date="2027-02-15" reason="Mid-semester break" />
 </timetable></textarea>
-            <button type="submit" class="btn btn-primary">Validate &amp; Import XML</button>
+            </label>
+            <button type="submit" class="btn btn-primary">Validate &amp; import XML</button>
           </form>
-          <div id="timetableResult" class="smart-meta hidden"></div>
+          <div id="timetableResult" class="callout hidden"></div>
         </div>
 
-        <div class="card">
-          <div class="panel-header">
-            <h2>Immutable Audit Log (Keyset Paginated)</h2>
-            <div>
-              <button id="refreshAuditBtn" class="btn btn-secondary btn-sm">Reload</button>
-              <button id="loadMoreAuditBtn" class="btn btn-secondary btn-sm hidden">Load Older</button>
+        <div class="surface-block">
+          <div class="panel-bar compact">
+            <h2>Audit log</h2>
+            <div class="btn-group">
+              <button id="refreshAuditBtn" type="button" class="btn btn-secondary btn-sm">Reload</button>
+              <button id="loadMoreAuditBtn" type="button" class="btn btn-secondary btn-sm hidden">Load older</button>
             </div>
           </div>
-          <div id="auditList" class="table-wrap"></div>
+          <div id="auditList" class="data-list"></div>
         </div>
-      </div>
-    </section>
-  </main>
+      </section>
+    </main>
 
-  <!-- QR Pass Modal -->
-  <div id="qrModal" class="modal hidden">
-    <div class="modal-card">
-      <div class="panel-header">
-        <h2>Reservation QR Pass</h2>
-        <button id="closeQrModal" class="btn btn-secondary btn-sm">Close</button>
-      </div>
-      <div id="qrModalBody"></div>
-    </div>
+    <!-- Persistent Sticky Active Hold Banner (stays visible above bottom nav) -->
+    <div id="activeHoldBanner" class="hold-banner hidden" role="status" aria-live="polite"></div>
   </div>
+
+  <!-- QR Access Pass Dialog -->
+  <dialog id="qrDialog" class="qr-dialog" aria-label="Reservation QR pass">
+    <div class="dialog-head">
+      <h2>Reservation pass</h2>
+      <button id="closeQrModal" type="button" class="icon-btn" aria-label="Close pass">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+        </svg>
+      </button>
+    </div>
+    <div id="qrModalBody" class="dialog-body"></div>
+  </dialog>
 
   <script src="app.js"></script>
 </body>
