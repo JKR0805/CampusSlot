@@ -6,6 +6,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -13,6 +14,7 @@ import java.time.Instant;
 import java.util.Map;
 
 @Entity
+@Immutable
 @Table(name = "audit_events")
 public class AuditEvent {
 
@@ -20,29 +22,29 @@ public class AuditEvent {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "booking_id")
+    @Column(name = "booking_id", updatable = false)
     private Long bookingId;
 
-    @Column(name = "actor_id")
+    @Column(name = "actor_id", updatable = false)
     private Long actorId;
 
-    @Column(name = "actor_role", nullable = false, length = 32)
+    @Column(name = "actor_role", nullable = false, length = 32, updatable = false)
     private String actorRole;
 
-    @Column(name = "action", nullable = false, length = 64)
+    @Column(name = "action", nullable = false, length = 64, updatable = false)
     private String action;
 
-    @Column(name = "from_status", length = 32)
+    @Column(name = "from_status", length = 32, updatable = false)
     private String fromStatus;
 
-    @Column(name = "to_status", length = 32)
+    @Column(name = "to_status", length = 32, updatable = false)
     private String toStatus;
 
-    @Column(name = "reason")
+    @Column(name = "reason", updatable = false)
     private String reason;
 
     @JdbcTypeCode(SqlTypes.JSON)
-    @Column(name = "metadata", nullable = false, columnDefinition = "jsonb")
+    @Column(name = "metadata", nullable = false, columnDefinition = "jsonb", updatable = false)
     private Map<String, Object> metadata;
 
     @Column(name = "created_at", nullable = false, updatable = false)
