@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CampusSlot — Campus Resource Booking & Governance</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">CS</span>
+      <div>
+        <h1>CampusSlot</h1>
+        <small>Resource Booking, Governance &amp; Security Desk</small>
+      </div>
+    </div>
+    <div id="userBar" class="user-bar hidden">
+      <span id="userInfo"></span>
+      <span id="roleBadge" class="badge"></span>
+      <button id="logoutBtn" class="btn btn-secondary">Logout</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Auth View -->
+    <section id="authSection" class="card auth-card">
+      <div class="tabs-inline">
+        <button class="tab-btn active" data-auth-tab="login">Sign In</button>
+        <button class="tab-btn" data-auth-tab="register">Register Student</button>
+      </div>
+
+      <form id="loginForm" class="form-grid">
+        <label>Email <input id="loginEmail" type="email" required placeholder="student@campus.edu" /></label>
+        <label>Password <input id="loginPassword" type="password" required placeholder="Campus@123" /></label>
+        <button type="submit" class="btn btn-primary">Sign In</button>
+      </form>
+
+      <div class="demo-accounts">
+        <small>Quick demo sign-in (password: <code>Campus@123</code>)</small>
+        <div class="chip-row">
+          <button type="button" class="chip" data-demo="student@campus.edu">STUDENT</button>
+          <button type="button" class="chip" data-demo="clublead@campus.edu">CLUB_LEAD</button>
+          <button type="button" class="chip" data-demo="faculty@campus.edu">FACULTY</button>
+          <button type="button" class="chip" data-demo="security@campus.edu">SECURITY</button>
+          <button type="button" class="chip" data-demo="admin@campus.edu">ADMIN</button>
+        </div>
+      </div>
+
+      <form id="registerForm" class="form-grid hidden">
+        <label>Full Name <input id="regName" required /></label>
+        <label>Campus Email <input id="regEmail" type="email" required placeholder="you@campus.edu" /></label>
+        <label>Department <input id="regDept" placeholder="Computer Science" /></label>
+        <label>Password <input id="regPassword" type="password" minlength="8" required /></label>
+        <button type="submit" class="btn btn-primary">Create Student Account</button>
+      </form>
+    </section>
+
+    <!-- App View -->
+    <section id="appSection" class="hidden">
+      <nav class="nav-tabs">
+        <button class="nav-btn active" data-view="explore">Explore &amp; Book</button>
+        <button class="nav-btn" data-view="bookings">My Bookings</button>
+        <button class="nav-btn hidden" id="navApprovals" data-view="approvals">Club Approvals</button>
+        <button class="nav-btn hidden" id="navSecurity" data-view="security">Security Desk &amp; QR</button>
+        <button class="nav-btn hidden" id="navAdmin" data-view="admin">Admin &amp; Audit</button>
+      </nav>
+
+      <!-- Explore & Smart Search -->
+      <div id="view-explore" class="view-panel">
+        <div class="card">
+          <h2>Smart Availability Search</h2>
+          <form id="smartSearchForm" class="row-form">
+            <input id="smartQuery" placeholder="Try: quiet lab with 30 PCs and projector next Tuesday 2 to 4 pm" />
+            <button type="submit" class="btn btn-primary">Smart Search</button>
+          </form>
+          <div id="smartMeta" class="smart-meta hidden"></div>
+        </div>
+
+        <div class="card">
+          <h2>Directory Filters</h2>
+          <form id="filterForm" class="filter-grid">
+            <label>Type
+              <select id="filterType">
+                <option value="">Any</option>
+                <option value="LAB_SEAT">LAB_SEAT</option>
+                <option value="STUDY_ROOM">STUDY_ROOM</option>
+                <option value="LAB">LAB</option>
+                <option value="CLASSROOM">CLASSROOM</option>
+                <option value="SEMINAR_HALL">SEMINAR_HALL</option>
+              </select>
+            </label>
+            <label>Min Capacity <input id="filterCap" type="number" min="1" /></label>
+            <label>Bookable Only
+              <select id="filterBookable">
+                <option value="true">Yes</option>
+                <option value="false">All Rooms</option>
+              </select>
+            </label>
+            <button type="submit" class="btn btn-secondary">Filter</button>
+          </form>
+          <div id="resourcesList" class="resource-grid"></div>
+        </div>
+
+        <div id="bookingPanel" class="card hidden">
+          <div class="panel-header">
+            <h2 id="bookingPanelTitle">Reserve Resource</h2>
+            <button id="closeBookingPanel" class="btn btn-secondary btn-sm">Close</button>
+          </div>
+          <form id="holdForm" class="filter-grid">
+            <input type="hidden" id="holdResourceId" />
+            <label>Start (Local) <input id="holdStart" type="datetime-local" required /></label>
+            <label>End (Local) <input id="holdEnd" type="datetime-local" required /></label>
+            <label>Purpose <input id="holdPurpose" placeholder="Required for CLUB_LEAD" /></label>
+            <button type="submit" class="btn btn-primary">Hold Slot (5 min)</button>
+          </form>
+          <div id="activeHoldBox" class="hold-box hidden"></div>
+          <div id="preemptBox" class="preempt-box hidden"></div>
+          <div id="scheduleBox" class="schedule-box"></div>
+        </div>
+      </div>
+
+      <!-- My Bookings -->
+      <div id="view-bookings" class="view-panel hidden">
+        <div class="card">
+          <div class="panel-header">
+            <h2>My Bookings</h2>
+            <button id="refreshBookingsBtn" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+          <div id="myBookingsList"></div>
+        </div>
+      </div>
+
+      <!-- Club Approvals -->
+      <div id="view-approvals" class="view-panel hidden">
+        <div class="card">
+          <div class="panel-header">
+            <h2>Pending Club Requests</h2>
+            <button id="refreshApprovalsBtn" class="btn btn-secondary btn-sm">Refresh</button>
+          </div>
+          <div id="approvalsList"></div>
+        </div>
+      </div>
+
+      <!-- Security Desk & QR Verification -->
+      <div id="view-security" class="view-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <h2>Verify Reservation QR / Code</h2>
+            <form id="verifyQrForm" class="form-grid">
+              <label>QR Token (<code>CS1.&lt;id&gt;.&lt;nonce&gt;.&lt;sig&gt;</code>)
+                <textarea id="verifyToken" rows="3" placeholder="Paste scanned QR token..."></textarea>
+              </label>
+              <div class="or-divider">OR Manual Fallback</div>
+              <div class="row-2">
+                <label>Booking ID <input id="verifyBookingId" type="number" /></label>
+                <label>Manual Code <input id="verifyManualCode" placeholder="ABCD-1234" /></label>
+              </div>
+              <label>Expected Room Code (optional) <input id="verifyRoomCode" placeholder="CSE-LAB-302" /></label>
+              <label class="checkbox-label">
+                <input id="verifyRecordCheckIn" type="checkbox" checked />
+                Record check-in on valid verification
+              </label>
+              <button type="submit" class="btn btn-primary">Verify Pass</button>
+            </form>
+            <div id="verifyResult" class="verify-result hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="panel-header">
+              <h2>Who Has the Room?</h2>
+              <button id="refreshOccupancyBtn" class="btn btn-secondary btn-sm">Refresh Active</button>
+            </div>
+            <form id="roomLookupForm" class="row-form">
+              <input id="lookupRoomCode" placeholder="Room code e.g. CSE-LAB-302" />
+              <button type="submit" class="btn btn-secondary">Inspect Room</button>
+            </form>
+            <div id="roomOccupancyDetail"></div>
+            <h3 class="mt">Currently Occupied Campus-Wide</h3>
+            <div id="activeOccupancyList"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Admin & Audit -->
+      <div id="view-admin" class="view-panel hidden">
+        <div class="card">
+          <h2>Import Semester Timetable (XML / XSD)</h2>
+          <form id="timetableForm" class="form-grid">
+            <textarea id="timetableXml" rows="7"><timetable semesterStart="2027-02-01" semesterEnd="2027-02-28" timezone="Asia/Kolkata">
+  <slot room="CLASS-101" day="MON" start="09:00" end="11:00" course="CS301" />
+  <exclusion date="2027-02-15" reason="Mid-semester break" />
+</timetable></textarea>
+            <button type="submit" class="btn btn-primary">Validate &amp; Import XML</button>
+          </form>
+          <div id="timetableResult" class="smart-meta hidden"></div>
+        </div>
+
+        <div class="card">
+          <div class="panel-header">
+            <h2>Immutable Audit Log (Keyset Paginated)</h2>
+            <div>
+              <button id="refreshAuditBtn" class="btn btn-secondary btn-sm">Reload</button>
+              <button id="loadMoreAuditBtn" class="btn btn-secondary btn-sm hidden">Load Older</button>
+            </div>
+          </div>
+          <div id="auditList" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- QR Pass Modal -->
+  <div id="qrModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="panel-header">
+        <h2>Reservation QR Pass</h2>
+        <button id="closeQrModal" class="btn btn-secondary btn-sm">Close</button>
+      </div>
+      <div id="qrModalBody"></div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
