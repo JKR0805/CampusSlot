@@ -1,10 +1,14 @@
 package com.campusslot.resource;
 
+import com.campusslot.ai.SmartSearchService;
 import com.campusslot.auth.AuthenticatedUser;
+import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -18,9 +22,19 @@ import java.util.List;
 public class ResourceController {
 
     private final ResourceSearchService searchService;
+    private final SmartSearchService smartSearchService;
 
-    public ResourceController(ResourceSearchService searchService) {
+    public ResourceController(ResourceSearchService searchService, SmartSearchService smartSearchService) {
         this.searchService = searchService;
+        this.smartSearchService = smartSearchService;
+    }
+
+    @PostMapping("/smart-search")
+    public SmartSearchService.SmartSearchResponse smartSearch(
+            @AuthenticationPrincipal AuthenticatedUser caller,
+            @Valid @RequestBody SmartSearchService.SmartSearchRequest request
+    ) {
+        return smartSearchService.smartSearch(caller, request);
     }
 
     @GetMapping
