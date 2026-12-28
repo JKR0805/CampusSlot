@@ -19,10 +19,80 @@ See [docs/PLAN.md](docs/PLAN.md) for the full design specification.
 
 ---
 
+## Prerequisites & Environment Setup (`.env`)
+
+### 1. Install Prerequisites
+
+| Tool | Required For | Windows (`winget`) | macOS (`brew`) / Linux |
+| :--- | :--- | :--- | :--- |
+| **Docker Desktop** | `docker compose` stack & Testcontainers integration tests | `winget install Docker.DockerDesktop` | `brew install --cask docker` (or Docker Engine on Linux) |
+| **JDK 21** | Running `core-api` / Maven tests locally *(Maven itself is bundled via `./mvnw`)* | `winget install EclipseAdoptium.Temurin.21.JDK` | `brew install --cask temurin@21` |
+| **`uv`** | Managing Python 3.12 + dependencies for `ai-parser` | `winget install astral-sh.uv` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| **`k6`** *(optional)* | Running contention & mixed-load scripts in `load-tests/` | `winget install k6.k6` | `brew install k6` |
+
+*(If you only want to run the app with Docker Compose, **Docker Desktop** is all you need.)*
+
+### 2. Generate `.env` with Fresh Random Secrets
+
+All secrets in `.env` are **self-generated local values** — you do not need any external API keys, cloud accounts, or OpenAI/Gemini tokens (the included `ai-parser` runs deterministically with zero external calls).
+
+**Windows PowerShell (1 command):**
+```powershell
+function New-Secret([int]$bytes) {
+  $b = New-Object byte[] $bytes
+  [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  ([Convert]::ToBase64String($b) -replace '[+/=]', '')
+}
+@"
+POSTGRES_DB=campusslot
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=$(New-Secret 24)
+CAMPUS_MIGRATOR_PASSWORD=$(New-Secret 24)
+CAMPUS_APP_PASSWORD=$(New-Secret 24)
+JWT_SECRET=$(New-Secret 48)
+JWT_COOKIE_SECURE=false
+AI_PARSER_INTERNAL_TOKEN=$(New-Secret 24)
+CAMPUSSLOT_TIMEZONE=Asia/Kolkata
+CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=campus.edu,university.edu
+"@ | Set-Content -Encoding ascii .env
+```
+
+**macOS / Linux Bash (1 command):**
+```bash
+cat > .env <<EOF
+POSTGRES_DB=campusslot
+POSTGRES_USER=postgres
+POSTGRES_PASSWORD=$(openssl rand -hex 20)
+CAMPUS_MIGRATOR_PASSWORD=$(openssl rand -hex 20)
+CAMPUS_APP_PASSWORD=$(openssl rand -hex 20)
+JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
+JWT_COOKIE_SECURE=false
+AI_PARSER_INTERNAL_TOKEN=$(openssl rand -hex 24)
+CAMPUSSLOT_TIMEZONE=Asia/Kolkata
+CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=campus.edu,university.edu
+EOF
+```
+
+### 3. `.env` Variable Reference
+
+| Variable | Constraint / Default | Purpose |
+| :--- | :--- | :--- |
+| `POSTGRES_DB` | `campusslot` | Database name created on first Postgres container boot |
+| `POSTGRES_USER` | `postgres` | Superuser role used once by `db/init/01-init-roles.sh` |
+| `POSTGRES_PASSWORD` | Random string | Superuser password (re-changing after first boot requires `docker compose down -v`) |
+| `CAMPUS_MIGRATOR_PASSWORD` | Random string | Password for `campus_migrator` (runs Flyway DDL migrations) |
+| `CAMPUS_APP_PASSWORD` | Random string | Password for `campus_app` (least-privilege runtime DB role) |
+| `JWT_SECRET` | **>= 32 bytes** | Signs HS256 access tokens and derives the HMAC key for QR reservation passes |
+| `JWT_COOKIE_SECURE` | `false` locally, **`true` in HTTPS prod** | Sets the `Secure` attribute on the `HttpOnly` refresh cookie |
+| `AI_PARSER_INTERNAL_TOKEN` | Random string | Shared `X-Internal-Token` secret between `core-api` and internal-only `ai-parser` |
+| `CAMPUSSLOT_TIMEZONE` | IANA TZ (`Asia/Kolkata`) | Interprets daily schedules, timetable wall-clock times, and relative dates in `ai-parser` |
+| `CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS` | Comma-separated (`campus.edu,university.edu`) | Domains permitted for self-registration via `POST /api/v1/auth/register` |
+
+---
+
 ## Quickstart (Docker Compose)
 
 ```bash
-cp .env.example .env
 docker compose up -d --build
 ```
 
