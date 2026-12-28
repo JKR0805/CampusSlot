@@ -13,7 +13,8 @@ import com.campusslot.resource.ResourceDtos;
 import com.campusslot.resource.ResourceRepository;
 import com.campusslot.resource.ResourceType;
 import com.campusslot.resource.RolePermissions;
-import org.springframework.data.domain.PageRequest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -43,6 +44,7 @@ public class BookingService {
     private final IdempotencyService idempotencyService;
     private final AuditService auditService;
     private final NamedParameterJdbcTemplate jdbc;
+    private final EntityManager entityManager;
     private final CampusSlotProperties properties;
     private final Clock clock;
 
@@ -53,6 +55,7 @@ public class BookingService {
             IdempotencyService idempotencyService,
             AuditService auditService,
             NamedParameterJdbcTemplate jdbc,
+            EntityManager entityManager,
             CampusSlotProperties properties,
             Clock clock
     ) {
@@ -62,6 +65,7 @@ public class BookingService {
         this.idempotencyService = idempotencyService;
         this.auditService = auditService;
         this.jdbc = jdbc;
+        this.entityManager = entityManager;
         this.properties = properties;
         this.clock = clock;
     }
@@ -423,10 +427,38 @@ public class BookingService {
     ) {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(Math.max(1, size), 100);
-        long total = bookingRepository.countMyBookings(caller.id(), status, from, to);
-        List<BookingDtos.BookingResponse> items = bookingRepository.findMyBookings(
-                        caller.id(), status, from, to, PageRequest.of(safePage, safeSize))
-                .stream()
+
+        StringBuilder where = new StringBuilder(" WHERE b.user.id = :userId");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("userId", caller.id());
+        if (status != null) {
+            where.append(" AND b.status = :status");
+            params.put("status", status);
+        }
+        if (from != null) {
+            where.append(" AND b.endTime > :from");
+            params.put("from", from);
+        }
+        if (to != null) {
+            where.append(" AND b.startTime < :to");
+            params.put("to", to);
+        }
+
+        TypedQuery<Long> countQuery = entityManager.createQuery(
+                "SELECT COUNT(b) FROM Booking b" + where, Long.class);
+        params.forEach(countQuery::setParameter);
+        long total = countQuery.getSingleResult();
+
+        TypedQuery<Booking> dataQuery = entityManager.createQuery(
+                "SELECT b FROM Booking b JOIN FETCH b.resource r LEFT JOIN FETCH r.parent"
+                        + where + " ORDER BY b.startTime DESC, b.id DESC",
+                Booking.class
+        );
+        params.forEach(dataQuery::setParameter);
+        dataQuery.setFirstResult(safePage * safeSize);
+        dataQuery.setMaxResults(safeSize);
+
+        List<BookingDtos.BookingResponse> items = dataQuery.getResultList().stream()
                 .map(BookingDtos.BookingResponse::from)
                 .toList();
         int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / safeSize);

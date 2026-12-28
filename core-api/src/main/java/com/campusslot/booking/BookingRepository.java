@@ -48,38 +48,6 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @Query("""
             SELECT b FROM Booking b
-            JOIN FETCH b.resource r
-            LEFT JOIN FETCH r.parent
-            WHERE b.user.id = :userId
-              AND (:status IS NULL OR b.status = :status)
-              AND (:from IS NULL OR b.endTime > :from)
-              AND (:to IS NULL OR b.startTime < :to)
-            ORDER BY b.startTime DESC, b.id DESC
-            """)
-    List<Booking> findMyBookings(
-            @Param("userId") Long userId,
-            @Param("status") BookingStatus status,
-            @Param("from") Instant from,
-            @Param("to") Instant to,
-            org.springframework.data.domain.Pageable pageable
-    );
-
-    @Query("""
-            SELECT COUNT(b) FROM Booking b
-            WHERE b.user.id = :userId
-              AND (:status IS NULL OR b.status = :status)
-              AND (:from IS NULL OR b.endTime > :from)
-              AND (:to IS NULL OR b.startTime < :to)
-            """)
-    long countMyBookings(
-            @Param("userId") Long userId,
-            @Param("status") BookingStatus status,
-            @Param("from") Instant from,
-            @Param("to") Instant to
-    );
-
-    @Query("""
-            SELECT b FROM Booking b
             WHERE b.status = com.campusslot.booking.BookingStatus.PENDING_APPROVAL
               AND b.startTime > :now
             ORDER BY b.startTime ASC, b.id ASC

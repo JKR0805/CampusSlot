@@ -156,6 +156,22 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
         // Student reserves a seat starting in 5 min (inside 15-min check-in grace window!)
         Long seatBookingId = holdAndConfirm(studentToken, seatId, soonStart, soonEnd, "Lab practice", "qr-hold-" + tag);
 
+        // Regression check: GET /api/v1/bookings/me with omitted optional params (status/from/to null)
+        mockMvc.perform(get("/api/v1/bookings/me")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .param("size", "50"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + seatBookingId + ")]").exists());
+
+        // Also works with explicit status/from/to filters
+        mockMvc.perform(get("/api/v1/bookings/me")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .param("status", "CONFIRMED")
+                        .param("from", soonStart.minus(1, ChronoUnit.HOURS).toString())
+                        .param("to", soonEnd.plus(1, ChronoUnit.HOURS).toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + seatBookingId + ")]").exists());
+
         // Other student cannot read QR pass
         mockMvc.perform(get("/api/v1/bookings/" + seatBookingId + "/qr-pass")
                         .header("Authorization", "Bearer " + otherStudentToken))
