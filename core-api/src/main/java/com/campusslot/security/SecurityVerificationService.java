@@ -192,7 +192,7 @@ public class SecurityVerificationService {
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("resourceId", resource.getId())
-                .addValue("parentId", resource.getParentId())
+                .addValue("parentId", resource.getParentId(), java.sql.Types.BIGINT)
                 .addValue("isLab", resource.getResourceType() == ResourceType.LAB)
                 .addValue("queryTime", Timestamp.from(queryTime))
                 .addValue("upcomingEnd", Timestamp.from(upcomingEnd))

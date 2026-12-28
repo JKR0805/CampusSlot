@@ -203,7 +203,7 @@ public class ResourceSearchService {
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("resourceId", resource.getId())
-                .addValue("parentId", resource.getParentId())
+                .addValue("parentId", resource.getParentId(), java.sql.Types.BIGINT)
                 .addValue("isLab", resource.getResourceType() == ResourceType.LAB)
                 .addValue("dayStart", Timestamp.from(dayStart))
                 .addValue("dayEnd", Timestamp.from(dayEnd))

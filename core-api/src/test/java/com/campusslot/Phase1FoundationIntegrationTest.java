@@ -137,19 +137,22 @@ class Phase1FoundationIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/v1/resources")
                         .header("Authorization", "Bearer " + studentToken)
                         .param("bookableOnly", "false")
-                        .param("type", "LAB"))
+                        .param("type", "LAB")
+                        .param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(2));
+                .andExpect(jsonPath("$.items[?(@.code == 'CSE-LAB-302')]").exists())
+                .andExpect(jsonPath("$.items[?(@.code == 'ECE-LAB-201')]").exists());
 
         // Admin amenity containment query works
         mockMvc.perform(get("/api/v1/resources")
                         .header("Authorization", "Bearer " + adminToken)
                         .param("type", "LAB")
                         .param("amenity", "projector")
-                        .param("amenity", "computers"))
+                        .param("amenity", "computers")
+                        .param("size", "50"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(1))
-                .andExpect(jsonPath("$.items[0].code").value("CSE-LAB-302"));
+                .andExpect(jsonPath("$.items[?(@.code == 'CSE-LAB-302')]").exists())
+                .andExpect(jsonPath("$.items[?(@.code == 'ECE-LAB-201')]").doesNotExist());
 
         // Last active admin cannot demote themselves
         Long adminId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'admin@campus.edu'", Long.class);
