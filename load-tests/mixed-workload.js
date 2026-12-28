@@ -19,7 +19,7 @@ const BASE_URL = __ENV.BASE_URL || "http://localhost:3000";
 
 export function setup() {
   const login = http.post(`${BASE_URL}/api/v1/auth/login`, JSON.stringify({
-    email: "admin@campus.edu", password: "Campus@123",
+    email: "admin@vnrvjiet.in", password: "Campus@123",
   }), { headers: { "Content-Type": "application/json" } });
   const token = login.json("accessToken");
   const res = http.get(`${BASE_URL}/api/v1/resources?type=STUDY_ROOM&size=10`, {

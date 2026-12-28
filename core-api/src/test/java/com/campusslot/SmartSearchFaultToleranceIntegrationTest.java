@@ -47,7 +47,7 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void smartSearchHappyPathReturnsParsedFiltersAndFilteredResources() throws Exception {
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
                 .withHeader("X-Internal-Token", equalTo("wiremock-secret"))
@@ -78,7 +78,7 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void smartSearchEnforcesRbacWhenParsedTypeIsForbiddenForStudent() throws Exception {
-        String studentToken = loginAndGetAccessToken("student@campus.edu", "Campus@123");
+        String studentToken = loginAndGetAccessToken("student@vnrvjiet.in", "Campus@123");
 
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
                 .willReturn(aResponse()
@@ -106,7 +106,7 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void smartSearchFallsBackWithinTimeoutBudgetOnSlowParser() throws Exception {
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
                 .willReturn(aResponse()
@@ -131,7 +131,7 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void smartSearchFallsBackOn503AndMalformedJson() throws Exception {
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
                 .willReturn(aResponse().withStatus(503)));

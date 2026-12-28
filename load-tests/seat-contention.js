@@ -29,7 +29,7 @@ export function setup() {
   const tokens = [];
   const runId = Date.now();
   for (let i = 1; i <= 50; i++) {
-    const email = `k6.seat.${runId}.${i}@campus.edu`;
+    const email = `k6.seat.${runId}.${i}@vnrvjiet.in`;
     const password = "LoadUser@123";
     http.post(`${BASE_URL}/api/v1/auth/register`, JSON.stringify({
       email, password, fullName: `Load Student ${i}`, department: "CSE",

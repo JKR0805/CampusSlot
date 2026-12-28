@@ -33,7 +33,7 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void fiftyThreadsRacingForSameSeatYieldExactlyOneWinnerAndZeroDbOverlaps() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         Long labId = createLab(adminToken, "CONC-LAB-" + shortId());
         Long seatId = createSeat(adminToken, labId, "CONC-S-" + shortId());
 
@@ -41,7 +41,7 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
         List<String> studentTokens = new ArrayList<>(threadCount);
         String batch = shortId();
         for (int i = 0; i < threadCount; i++) {
-            studentTokens.add(registerAndLoginStudent("race50." + batch + "." + i + "@campus.edu", "Racer " + i));
+            studentTokens.add(registerAndLoginStudent("race50." + batch + "." + i + "@vnrvjiet.in", "Racer " + i));
         }
 
         Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
@@ -102,8 +102,8 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void wholeLabAndChildSeatContentionMaintainsStrictMutualExclusion() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         String tag = shortId();
         Long labId = createLab(adminToken, "LABX-" + tag);
@@ -116,7 +116,7 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
         int facultyCount = 10;
         List<String> studentTokens = new ArrayList<>();
         for (int i = 0; i < studentCount; i++) {
-            studentTokens.add(registerAndLoginStudent("labrace." + tag + "." + i + "@campus.edu", "Student " + i));
+            studentTokens.add(registerAndLoginStudent("labrace." + tag + "." + i + "@vnrvjiet.in", "Student " + i));
         }
 
         Instant start = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
@@ -202,9 +202,9 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void studentQuotaHoldsUnderConcurrentRequests() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         String tag = shortId();
-        String studentToken = registerAndLoginStudent("quota." + tag + "@campus.edu", "Quota Student");
+        String studentToken = registerAndLoginStudent("quota." + tag + "@vnrvjiet.in", "Quota Student");
 
         List<Long> roomIds = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
@@ -256,10 +256,10 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void concurrentDuplicateIdempotencyKeysReturnIdenticalResponseAndPayloadMismatchReturns422() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         String tag = shortId();
         Long roomId = createStudyRoom(adminToken, "IDEMP-" + tag);
-        String studentToken = registerAndLoginStudent("idemp." + tag + "@campus.edu", "Idemp Student");
+        String studentToken = registerAndLoginStudent("idemp." + tag + "@vnrvjiet.in", "Idemp Student");
 
         Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
         Instant end = start.plus(1, ChronoUnit.HOURS);
@@ -329,10 +329,10 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void expiredHoldCannotBeConfirmedAndSweeperAuditsExpiryOnce() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         String tag = shortId();
         Long roomId = createStudyRoom(adminToken, "EXP-" + tag);
-        String studentToken = registerAndLoginStudent("exp." + tag + "@campus.edu", "Expiry Student");
+        String studentToken = registerAndLoginStudent("exp." + tag + "@vnrvjiet.in", "Expiry Student");
 
         Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
         Instant end = start.plus(1, ChronoUnit.HOURS);

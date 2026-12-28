@@ -55,7 +55,7 @@ class HibernateQueryCountVerificationTest extends AbstractIntegrationTest {
         txTemplate.executeWithoutResult(status -> {
             for (int i = 0; i < n; i++) {
                 User u = userRepository.save(new User(
-                        "nplus1." + tag + "." + i + "@campus.edu",
+                        "nplus1." + tag + "." + i + "@vnrvjiet.in",
                         passwordEncoder.encode("Pass@1234"),
                         "Club Lead " + i,
                         com.campusslot.auth.Role.CLUB_LEAD,

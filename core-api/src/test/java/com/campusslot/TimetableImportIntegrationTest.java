@@ -24,8 +24,8 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void validTimetableImportExpandsWeeklySlotsSkipsExclusionsAndCanBeCancelledByBatch() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
-        String securityToken = loginAndGetAccessToken("security@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String securityToken = loginAndGetAccessToken("security@vnrvjiet.in", "Campus@123");
         String tag = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         String roomCode = "TT-ROOM-" + tag;
 
@@ -107,7 +107,7 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void xxePayloadAndInvalidXsdAreRejected() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
 
         String xxeXml = """
                 <?xml version="1.0" encoding="UTF-8"?>
@@ -142,8 +142,8 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void conflictingSlotRollsBackEntireImportAtomically() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
         String tag = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         String roomCode = "TT-RB-" + tag;
 

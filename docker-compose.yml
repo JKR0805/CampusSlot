@@ -50,7 +50,7 @@ services:
       SPRING_FLYWAY_USER: campus_migrator
       SPRING_FLYWAY_PASSWORD: ${CAMPUS_MIGRATOR_PASSWORD:-migrator_dev_secret}
       CAMPUSSLOT_TIMEZONE: ${CAMPUSSLOT_TIMEZONE:-Asia/Kolkata}
-      CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:-campus.edu,university.edu}
+      CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:-vnrvjiet.in}
       JWT_SECRET: ${JWT_SECRET:-campusslot_dev_jwt_secret_key_change_in_prod_32bytes_min}
       JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-false}
       AI_PARSER_BASE_URL: http://ai-parser:8000

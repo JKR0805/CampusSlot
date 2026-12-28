@@ -2,11 +2,11 @@
 -- BCrypt ($2b$10$) hash verified compatible with Spring Security BCryptPasswordEncoder
 INSERT INTO users (email, password_hash, full_name, role, department)
 VALUES
-    ('admin@campus.edu',    '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Campus Admin',       'ADMIN',     'Administration'),
-    ('faculty@campus.edu',  '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Dr. Anita Sharma',   'FACULTY',   'Computer Science'),
-    ('clublead@campus.edu', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Rohan Verma',        'CLUB_LEAD', 'Robotics Club'),
-    ('student@campus.edu',  '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Priya Nair',         'STUDENT',   'Computer Science'),
-    ('student2@campus.edu', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Arjun Mehta',        'STUDENT',   'Electronics')
+    ('admin@vnrvjiet.in',    '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Campus Admin',       'ADMIN',     'Administration'),
+    ('faculty@vnrvjiet.in',  '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Dr. Anita Sharma',   'FACULTY',   'Computer Science'),
+    ('clublead@vnrvjiet.in', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Rohan Verma',        'CLUB_LEAD', 'Robotics Club'),
+    ('student@vnrvjiet.in',  '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Priya Nair',         'STUDENT',   'Computer Science'),
+    ('student2@vnrvjiet.in', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Arjun Mehta',        'STUDENT',   'Electronics')
 ON CONFLICT ((lower(email))) DO NOTHING;
 
 -- Parent labs and standalone rooms

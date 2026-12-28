@@ -23,14 +23,14 @@ const LAB_CODE = __ENV.LAB_CODE || "CSE-LAB-302";
 
 export function setup() {
   const facultyLogin = http.post(`${BASE_URL}/api/v1/auth/login`, JSON.stringify({
-    email: "faculty@campus.edu", password: "Campus@123",
+    email: "faculty@vnrvjiet.in", password: "Campus@123",
   }), { headers: { "Content-Type": "application/json" } });
   const facultyToken = facultyLogin.json("accessToken");
 
   const runId = Date.now();
   const studentTokens = [];
   for (let i = 1; i <= 10; i++) {
-    const email = `k6.lvs.${runId}.${i}@campus.edu`;
+    const email = `k6.lvs.${runId}.${i}@vnrvjiet.in`;
     const password = "LoadUser@123";
     http.post(`${BASE_URL}/api/v1/auth/register`, JSON.stringify({
       email, password, fullName: `LvS Student ${i}`, department: "CSE",

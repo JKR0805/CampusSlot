@@ -43,7 +43,7 @@ class Phase1FoundationIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void authRegisterLoginRefreshRotationReuseRevocationAndLogout() throws Exception {
-        String email = "alice." + UUID.randomUUID().toString().substring(0, 8) + "@campus.edu";
+        String email = "alice." + UUID.randomUUID().toString().substring(0, 8) + "@vnrvjiet.in";
 
         // Rejects non-campus email domain
         mockMvc.perform(post("/api/v1/auth/register")
@@ -104,8 +104,8 @@ class Phase1FoundationIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void rbacEnforcesAdminBoundariesAndBookableFiltering() throws Exception {
-        String studentToken = loginAndGetAccessToken("student@campus.edu", "Campus@123");
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
+        String studentToken = loginAndGetAccessToken("student@vnrvjiet.in", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
 
         // Student cannot access admin endpoints
         mockMvc.perform(post("/api/v1/admin/resources")
@@ -155,7 +155,7 @@ class Phase1FoundationIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.items[?(@.code == 'ECE-LAB-201')]").doesNotExist());
 
         // Last active admin cannot demote themselves
-        Long adminId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'admin@campus.edu'", Long.class);
+        Long adminId = jdbcTemplate.queryForObject("SELECT id FROM users WHERE email = 'admin@vnrvjiet.in'", Long.class);
         mockMvc.perform(patch("/api/v1/admin/users/" + adminId + "/role")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)

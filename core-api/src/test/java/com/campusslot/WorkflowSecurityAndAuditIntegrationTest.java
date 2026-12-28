@@ -39,9 +39,9 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void clubLeadApprovalAndRejectionFlow() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
-        String clubToken = loginAndGetAccessToken("clublead@campus.edu", "Campus@123");
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String clubToken = loginAndGetAccessToken("clublead@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         String tag = shortId();
         Long hallId = createResource(adminToken, Map.of(
@@ -109,12 +109,12 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
 
     @Test
     void securityRoleOccupancyAndQrVerificationLifecycleIncludingPreemption() throws Exception {
-        String adminToken = loginAndGetAccessToken("admin@campus.edu", "Campus@123");
-        String facultyToken = loginAndGetAccessToken("faculty@campus.edu", "Campus@123");
-        String securityToken = loginAndGetAccessToken("security@campus.edu", "Campus@123");
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
+        String securityToken = loginAndGetAccessToken("security@vnrvjiet.in", "Campus@123");
         String tag = shortId();
-        String studentToken = registerAndLoginStudent("qrstudent." + tag + "@campus.edu", "QR Student");
-        String otherStudentToken = registerAndLoginStudent("other." + tag + "@campus.edu", "Other Student");
+        String studentToken = registerAndLoginStudent("qrstudent." + tag + "@vnrvjiet.in", "QR Student");
+        String otherStudentToken = registerAndLoginStudent("other." + tag + "@vnrvjiet.in", "Other Student");
 
         Long labId = createResource(adminToken, Map.of(
                 "code", "SECLAB-" + tag,

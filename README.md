@@ -53,7 +53,7 @@ JWT_SECRET=$(New-Secret 48)
 JWT_COOKIE_SECURE=false
 AI_PARSER_INTERNAL_TOKEN=$(New-Secret 24)
 CAMPUSSLOT_TIMEZONE=Asia/Kolkata
-CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=campus.edu,university.edu
+CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=vnrvjiet.in
 "@ | Set-Content -Encoding ascii .env
 ```
 
@@ -69,7 +69,7 @@ JWT_SECRET=$(openssl rand -base64 48 | tr -d '\n')
 JWT_COOKIE_SECURE=false
 AI_PARSER_INTERNAL_TOKEN=$(openssl rand -hex 24)
 CAMPUSSLOT_TIMEZONE=Asia/Kolkata
-CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=campus.edu,university.edu
+CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS=vnrvjiet.in
 EOF
 ```
 
@@ -86,7 +86,7 @@ EOF
 | `JWT_COOKIE_SECURE` | `false` locally, **`true` in HTTPS prod** | Sets the `Secure` attribute on the `HttpOnly` refresh cookie |
 | `AI_PARSER_INTERNAL_TOKEN` | Random string | Shared `X-Internal-Token` secret between `core-api` and internal-only `ai-parser` |
 | `CAMPUSSLOT_TIMEZONE` | IANA TZ (`Asia/Kolkata`) | Interprets daily schedules, timetable wall-clock times, and relative dates in `ai-parser` |
-| `CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS` | Comma-separated (`campus.edu,university.edu`) | Domains permitted for self-registration via `POST /api/v1/auth/register` |
+| `CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS` | Comma-separated (`vnrvjiet.in, etc`) | Domains permitted for self-registration via `POST /api/v1/auth/register` |
 
 ---
 
@@ -105,11 +105,11 @@ Open:
 
 | Role | Email | Capabilities |
 | :--- | :--- | :--- |
-| `STUDENT` | `student@campus.edu`, `student2@campus.edu` | Books `LAB_SEAT` / `STUDY_ROOM` (max 2 active, 2h max, 7d ahead), views own QR pass |
-| `CLUB_LEAD` | `clublead@campus.edu` | Books rooms with mandatory `purpose` (routes to `PENDING_APPROVAL`) |
-| `FACULTY` | `faculty@campus.edu` | Books rooms (`CONFIRMED`), approves/rejects club requests, atomically preempts student seat bookings on labs |
-| `SECURITY` | `security@campus.edu` | Views live room occupancy with full reserver identity & verifies/checks in QR passes or manual codes (read-only on bookings) |
-| `ADMIN` | `admin@campus.edu` | Resource/user management, XML timetable imports, batch cancellations, security inspection, keyset-paginated audit log |
+| `STUDENT` | `student@vnrvjiet.in`, `student2@vnrvjiet.in` | Books `LAB_SEAT` / `STUDY_ROOM` (max 2 active, 2h max, 7d ahead), views own QR pass |
+| `CLUB_LEAD` | `clublead@vnrvjiet.in` | Books rooms with mandatory `purpose` (routes to `PENDING_APPROVAL`) |
+| `FACULTY` | `faculty@vnrvjiet.in` | Books rooms (`CONFIRMED`), approves/rejects club requests, atomically preempts student seat bookings on labs |
+| `SECURITY` | `security@vnrvjiet.in` | Views live room occupancy with full reserver identity & verifies/checks in QR passes or manual codes (read-only on bookings) |
+| `ADMIN` | `admin@vnrvjiet.in` | Resource/user management, XML timetable imports, batch cancellations, security inspection, keyset-paginated audit log |
 
 ---
 

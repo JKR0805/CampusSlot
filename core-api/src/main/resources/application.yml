@@ -53,7 +53,7 @@ springdoc:
 
 campusslot:
   timezone: ${CAMPUSSLOT_TIMEZONE:Asia/Kolkata}
-  allowed-email-domains: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:campus.edu,university.edu}
+  allowed-email-domains: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:vnrvjiet.in}
   jwt:
     secret: ${JWT_SECRET:campusslot_dev_jwt_secret_key_change_in_prod_32bytes_min}
     access-token-ttl-minutes: 15
