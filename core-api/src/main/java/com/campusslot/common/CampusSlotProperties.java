@@ -13,7 +13,8 @@ public record CampusSlotProperties(
         Holds holds,
         StudentQuota studentQuota,
         GeneralRules generalRules,
-        Timetable timetable
+        Timetable timetable,
+        Security security
 ) {
     public record Jwt(
             String secret,
@@ -48,5 +49,9 @@ public record CampusSlotProperties(
     public record Timetable(
             int maxPayloadBytes,
             int maxSemesterDays
+    ) {}
+
+    public record Security(
+            int checkInGraceMinutes
     ) {}
 }

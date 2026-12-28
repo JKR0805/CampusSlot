@@ -240,6 +240,7 @@ public class ResourceSearchService {
             String ownerRole = rs.getString("owner_role");
             String status = rs.getString("status");
             boolean canSeeIdentity = caller.isAdmin()
+                    || caller.role() == Role.SECURITY
                     || caller.id().equals(ownerId)
                     || (caller.role() == Role.FACULTY && ("CLUB_LEAD".equals(ownerRole) || "PENDING_APPROVAL".equals(status)));
 

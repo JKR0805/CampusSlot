@@ -77,3 +77,5 @@ campusslot:
   timetable:
     max-payload-bytes: 1048576
     max-semester-days: 366
+  security:
+    check-in-grace-minutes: 15

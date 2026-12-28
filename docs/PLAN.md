@@ -36,7 +36,7 @@ A backend-focused room, lab, and lab-seat reservation system for students, club 
 Flyway connects as `campus_migrator` (`spring.flyway.user`); the application datasource connects as `campus_app`.
 
 1. **`users`**
-   * `id` (`BIGSERIAL PK`), `email` (`VARCHAR(254) NOT NULL`), `password_hash` (`VARCHAR(100) NOT NULL`, BCrypt), `full_name` (`VARCHAR(120) NOT NULL`), `role` (`VARCHAR(32) NOT NULL DEFAULT 'STUDENT'`, `CHECK (role IN ('STUDENT','CLUB_LEAD','FACULTY','ADMIN'))`), `department` (`VARCHAR(64) NULL`), `active` (`BOOLEAN NOT NULL DEFAULT true`), `created_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`).
+   * `id` (`BIGSERIAL PK`), `email` (`VARCHAR(254) NOT NULL`), `password_hash` (`VARCHAR(100) NOT NULL`, BCrypt), `full_name` (`VARCHAR(120) NOT NULL`), `role` (`VARCHAR(32) NOT NULL DEFAULT 'STUDENT'`, `CHECK (role IN ('STUDENT','CLUB_LEAD','FACULTY','SECURITY','ADMIN'))`), `department` (`VARCHAR(64) NULL`), `active` (`BOOLEAN NOT NULL DEFAULT true`), `created_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`).
    * Case-insensitive uniqueness: `CREATE UNIQUE INDEX users_email_lower_uq ON users (lower(email));` (emails are also normalized to lowercase on write).
 
 2. **`resources`** (Self-referencing hierarchy)
@@ -58,7 +58,7 @@ ALTER TABLE resources ADD CONSTRAINT resources_parent_is_lab_fk
    * Resources are never hard-deleted (bookings reference them); "delete" = `active = false`.
 
 3. **`bookings`**
-   * `id` (`BIGINT PK`, from sequence `bookings_id_seq INCREMENT BY 50` - see Hibernate note below), `resource_id` (`BIGINT NOT NULL REFERENCES resources(id)`), `user_id` (`BIGINT NOT NULL REFERENCES users(id)`; for academic blocks this is the importing admin), `start_time` (`TIMESTAMPTZ NOT NULL`), `end_time` (`TIMESTAMPTZ NOT NULL`), `status` (`VARCHAR(32) NOT NULL`, `CHECK (status IN ('HELD','PENDING_APPROVAL','CONFIRMED','REJECTED','CANCELLED','EXPIRED','PREEMPTED','ACADEMIC_BLOCK'))`), `hold_expires_at` (`TIMESTAMPTZ NULL`), `purpose` (`TEXT NULL`), `import_batch_id` (`UUID NULL`, set only for `ACADEMIC_BLOCK` rows), `version` (`BIGINT NOT NULL DEFAULT 0`), `created_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`), `updated_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`).
+   * `id` (`BIGINT PK`, from sequence `bookings_id_seq INCREMENT BY 50` - see Hibernate note below), `resource_id` (`BIGINT NOT NULL REFERENCES resources(id)`), `user_id` (`BIGINT NOT NULL REFERENCES users(id)`; for academic blocks this is the importing admin), `start_time` (`TIMESTAMPTZ NOT NULL`), `end_time` (`TIMESTAMPTZ NOT NULL`), `status` (`VARCHAR(32) NOT NULL`, `CHECK (status IN ('HELD','PENDING_APPROVAL','CONFIRMED','REJECTED','CANCELLED','EXPIRED','PREEMPTED','ACADEMIC_BLOCK'))`), `hold_expires_at` (`TIMESTAMPTZ NULL`), `purpose` (`TEXT NULL`), `import_batch_id` (`UUID NULL`, set only for `ACADEMIC_BLOCK` rows), `qr_nonce` (`UUID NULL`, minted when entering `CONFIRMED` and retained so revoked/preempted passes are recognized), `checked_in_at` (`TIMESTAMPTZ NULL`), `checked_in_by` (`BIGINT NULL REFERENCES users(id)`), `version` (`BIGINT NOT NULL DEFAULT 0`), `created_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`), `updated_at` (`TIMESTAMPTZ NOT NULL DEFAULT now()`).
    * **Time validity check:** `CHECK (start_time < end_time)`.
    * **Hold consistency check:** `CHECK (status <> 'HELD' OR hold_expires_at IS NOT NULL)`.
    * **Same-resource non-overlap constraint (PostgreSQL `btree_gist`):**
@@ -159,7 +159,8 @@ Even a bug in application code (or an accidental migration) cannot `UPDATE`, `DE
 | **`STUDENT`** | `LAB_SEAT`, `STUDY_ROOM` | `CONFIRMED` | Max 2 active bookings (`HELD`/`CONFIRMED` with `end_time > now()`), max 2 hours per booking, start at most 7 days ahead; can cancel only own bookings |
 | **`CLUB_LEAD`** | `CLASSROOM`, `SEMINAR_HALL`, `LAB`, `STUDY_ROOM` | `PENDING_APPROVAL` | Must provide non-empty `purpose` when creating the hold; cannot approve or reject any request (including their own); can cancel own bookings |
 | **`FACULTY`** | All non-seat rooms (`CLASSROOM`, `SEMINAR_HALL`, `LAB`, `STUDY_ROOM`) | `CONFIRMED` | Can approve/reject `PENDING_APPROVAL` club requests; can **preempt** overlapping `STUDENT` seat bookings when booking a lab (mandatory `reason`) |
-| **`ADMIN`** | All resources | `CONFIRMED` | Full resource management (create/update/deactivate), XML timetable import (creates `ACADEMIC_BLOCK` rows), user role management, can cancel any booking, can approve/reject and preempt like `FACULTY`, read access to global audit log |
+| **`SECURITY`** | None (inspection & verification only) | N/A | Can inspect live room occupancy with full reserver identity and verify/check in reservations via HMAC-signed QR token or manual code; cannot create bookings, approve requests, or preempt |
+| **`ADMIN`** | All resources | `CONFIRMED` | Full resource management (create/update/deactivate), XML timetable import (creates `ACADEMIC_BLOCK` rows), user role management, can cancel any booking, can approve/reject, preempt, inspect occupancy/verify QR, read access to global audit log |
 
 **Rules for all roles:** `start_time` must be in the future; `end_time - start_time <= 8h` (2h for students); start at most 90 days ahead (7 days for students); target resource must be `active`; at most 3 concurrent `HELD` bookings per non-student user (students are already bounded by their quota), to stop hold-spamming that blocks slots.
 
@@ -211,7 +212,13 @@ The `web-client` keeps the access token in memory only (not `localStorage`).
 * `POST /api/v1/bookings/holds` (requires `Idempotency-Key` header; body `{ "resourceId", "startTime", "endTime", "purpose" }`; returns `201 Created` or `409 Conflict` with conflict details)
 * `POST /api/v1/bookings/{id}/confirm` (owner only; moves to `CONFIRMED` or, for `CLUB_LEAD`, `PENDING_APPROVAL`)
 * `POST /api/v1/bookings/{id}/cancel` (owner or `ADMIN`; optional `{ "reason": "..." }`)
+* `GET /api/v1/bookings/{id}/qr-pass` (booking owner or `ADMIN`; `CONFIRMED` bookings only; returns HMAC-signed `qrToken`, 8-char `manualCode`, and standalone `<svg>` QR image)
 * `GET /api/v1/bookings/me` (paginated, filterable by `status` and `from`/`to`)
+
+### Security Occupancy & QR Verification
+* `GET /api/v1/security/occupancy/active?at=...&type=...` (`SECURITY`, `ADMIN`; lists active reservations overlapping `at` with full reserver identity and check-in status)
+* `GET /api/v1/security/rooms/{resourceId}/occupancy?at=...` and `GET /api/v1/security/rooms/by-code/{code}/occupancy?at=...` (`SECURITY`, `ADMIN`; returns current occupants including child seats for labs, plus next 12 hours upcoming)
+* `POST /api/v1/security/verify-qr` (`SECURITY`, `ADMIN`; verifies `qrToken` or `(bookingId, manualCode)` via constant-time HMAC-SHA256, checks status/`expectedResourceId` (child seat passes match parent lab)/time window with 15m check-in grace, optionally records check-in, and appends `QR_VERIFIED`, `BOOKING_CHECKED_IN`, or `QR_VERIFICATION_FAILED` audit events)
 
 ### Faculty Approvals & Preemption
 * `GET /api/v1/approvals/pending` (`FACULTY`, `ADMIN`; ordered by `start_time`)

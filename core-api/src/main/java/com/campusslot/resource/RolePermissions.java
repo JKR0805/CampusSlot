@@ -20,6 +20,7 @@ public final class RolePermissions {
         return switch (role) {
             case STUDENT -> STUDENT_BOOKABLE;
             case CLUB_LEAD, FACULTY -> ROOM_BOOKABLE;
+            case SECURITY -> Set.of();
             case ADMIN -> ALL_BOOKABLE;
         };
     }
@@ -34,5 +35,9 @@ public final class RolePermissions {
 
     public static boolean canPreempt(Role role) {
         return role == Role.FACULTY || role == Role.ADMIN;
+    }
+
+    public static boolean canInspectAndVerify(Role role) {
+        return role == Role.SECURITY || role == Role.ADMIN;
     }
 }
