@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           elementFormDefault="qualified">
+
+    <xs:simpleType name="DayOfWeekEnum">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="MON"/>
+            <xs:enumeration value="TUE"/>
+            <xs:enumeration value="WED"/>
+            <xs:enumeration value="THU"/>
+            <xs:enumeration value="FRI"/>
+            <xs:enumeration value="SAT"/>
+            <xs:enumeration value="SUN"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="WallClockTime">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="([01][0-9]|2[0-3]):[0-5][0-9]"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:element name="timetable">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="slot" minOccurs="1" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:attribute name="room" type="xs:string" use="required"/>
+                        <xs:attribute name="day" type="DayOfWeekEnum" use="required"/>
+                        <xs:attribute name="start" type="WallClockTime" use="required"/>
+                        <xs:attribute name="end" type="WallClockTime" use="required"/>
+                        <xs:attribute name="course" type="xs:string" use="required"/>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="exclusion" minOccurs="0" maxOccurs="unbounded">
+                    <xs:complexType>
+                        <xs:attribute name="date" type="xs:date" use="required"/>
+                        <xs:attribute name="reason" type="xs:string" use="optional"/>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+            <xs:attribute name="semesterStart" type="xs:date" use="required"/>
+            <xs:attribute name="semesterEnd" type="xs:date" use="required"/>
+            <xs:attribute name="timezone" type="xs:string" use="required"/>
+        </xs:complexType>
+    </xs:element>
+</xs:schema>
