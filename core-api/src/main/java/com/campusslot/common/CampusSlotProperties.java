@@ -1,0 +1,52 @@
+package com.campusslot.common;
+
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+import java.util.List;
+
+@ConfigurationProperties(prefix = "campusslot")
+public record CampusSlotProperties(
+        String timezone,
+        List<String> allowedEmailDomains,
+        Jwt jwt,
+        AiParser aiParser,
+        Holds holds,
+        StudentQuota studentQuota,
+        GeneralRules generalRules,
+        Timetable timetable
+) {
+    public record Jwt(
+            String secret,
+            long accessTokenTtlMinutes,
+            long refreshTokenTtlDays,
+            boolean cookieSecure
+    ) {}
+
+    public record AiParser(
+            String baseUrl,
+            String internalToken,
+            int timeoutMs
+    ) {}
+
+    public record Holds(
+            long ttlMinutes,
+            long sweeperDelayMs,
+            int maxConcurrentHoldsNonStudent
+    ) {}
+
+    public record StudentQuota(
+            int maxActiveBookings,
+            int maxDurationHours,
+            int maxAdvanceDays
+    ) {}
+
+    public record GeneralRules(
+            int maxDurationHours,
+            int maxAdvanceDays
+    ) {}
+
+    public record Timetable(
+            int maxPayloadBytes,
+            int maxSemesterDays
+    ) {}
+}
