@@ -37,6 +37,12 @@ public class ApprovalController {
         return approvalService.listPending(actor);
     }
 
+    @GetMapping("/recent")
+    @PreAuthorize("hasRole('ADMIN')")
+    public List<BookingDtos.PendingApprovalResponse> listRecentDecisions() {
+        return approvalService.listRecentDecisions();
+    }
+
     @PostMapping("/{bookingId}/approve")
     public ResponseEntity<?> approve(
             @AuthenticationPrincipal AuthenticatedUser actor,

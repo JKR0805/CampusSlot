@@ -116,10 +116,13 @@ public class BookingService {
             );
         }
 
-        // Global Lock Order Step 1: Lock user row for quota / hold-limit enforcement
+        // Global Lock Order Step 1: Lock user row for quota / hold-limit / double-booking enforcement
         User user = userRepository.findByIdForUpdate(caller.id())
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "User not found"));
         enforceUserQuotas(user, now);
+        if (user.getRole() != Role.ADMIN) {
+            enforceNoUserDoubleBooking(user.getId(), request.startTime(), request.endTime(), now);
+        }
 
         // Fetch resource metadata to resolve parent lock target
         Resource target = resourceRepository.findByIdWithParent(request.resourceId())
@@ -594,6 +597,41 @@ public class BookingService {
                         "Maximum concurrent active holds reached (" + maxHolds + ")"
                 );
             }
+        }
+    }
+
+    private void enforceNoUserDoubleBooking(Long userId, Instant start, Instant end, Instant now) {
+        List<Map<String, Object>> overlaps = jdbc.query("""
+                SELECT b.id, r.code, b.start_time, b.end_time, b.status
+                FROM bookings b
+                JOIN resources r ON r.id = b.resource_id
+                WHERE b.user_id = :userId
+                  AND b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED')
+                  AND (b.status <> 'HELD' OR b.hold_expires_at > :now)
+                  AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange(:start, :end, '[)')
+                ORDER BY b.start_time ASC
+                LIMIT 1
+                """, new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("start", Timestamp.from(start))
+                .addValue("end", Timestamp.from(end))
+                .addValue("now", Timestamp.from(now)),
+                (rs, i) -> Map.of(
+                        "bookingId", rs.getLong("id"),
+                        "resourceCode", rs.getString("code"),
+                        "startTime", rs.getTimestamp("start_time").toInstant().toString(),
+                        "endTime", rs.getTimestamp("end_time").toInstant().toString(),
+                        "status", rs.getString("status")
+                ));
+        if (!overlaps.isEmpty()) {
+            Map<String, Object> existing = overlaps.get(0);
+            throw new ApiErrorException(
+                    HttpStatus.CONFLICT,
+                    ErrorCode.BOOKING_CONFLICT,
+                    "Double booking is not allowed: you already have an active booking on "
+                            + existing.get("resourceCode") + " during this time window",
+                    Map.of("doubleBooking", true, "existingBooking", existing)
+            );
         }
     }
 

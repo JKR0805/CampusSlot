@@ -95,6 +95,7 @@ public final class BookingDtos {
             String requesterEmail,
             Role requesterRole,
             String approverTarget,
+            BookingStatus status,
             Instant startTime,
             Instant endTime,
             String purpose,
@@ -103,7 +104,9 @@ public final class BookingDtos {
         public static PendingApprovalResponse from(Booking b) {
             var r = b.getResource();
             var u = b.getUser();
-            String target = r.getResourceType() == ResourceType.LAB_SEAT ? "LAB_INCHARGE" : "ADMIN";
+            boolean isLabManaged = r.getResourceType() == ResourceType.LAB_SEAT
+                    || (r.getResourceType() == ResourceType.LAB && r.getInchargeUserId() != null);
+            String target = isLabManaged ? "LAB_INCHARGE" : "ADMIN";
             return new PendingApprovalResponse(
                     b.getId(),
                     r.getId(),
@@ -116,6 +119,7 @@ public final class BookingDtos {
                     u.getEmail(),
                     u.getRole(),
                     target,
+                    b.getStatus(),
                     b.getStartTime(),
                     b.getEndTime(),
                     b.getPurpose(),

@@ -86,8 +86,8 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "resourceId", roomId,
-                                "startTime", campusTime(2, 9, 0).toString(),
-                                "endTime", campusTime(2, 18, 0).toString(),
+                                "startTime", campusTime(5, 9, 0).toString(),
+                                "endTime", campusTime(5, 18, 0).toString(),
                                 "purpose", "Full-day workshop"
                         ))))
                 .andExpect(status().isCreated());
@@ -108,8 +108,8 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 "amenities", List.of("projector")
         ));
 
-        Instant start = campusTime(2, 10, 0);
-        Instant end = campusTime(2, 12, 0);
+        Instant start = campusTime(6, 10, 0);
+        Instant end = campusTime(6, 12, 0);
 
         // Club rep must provide purpose
         mockMvc.perform(post("/api/v1/bookings/holds")
@@ -132,7 +132,7 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
 
         // Faculty ALSO goes to PENDING_APPROVAL and CANNOT approve/reject
         Long facultyBookingId = holdAndConfirm(
-                facultyToken, hallId, campusTime(2, 13, 0), campusTime(2, 15, 0), "Guest Lecture", "fac-ok-" + tag);
+                facultyToken, hallId, campusTime(6, 13, 0), campusTime(6, 15, 0), "Guest Lecture", "fac-ok-" + tag);
         mockMvc.perform(get("/api/v1/bookings/" + facultyBookingId + "/qr-pass")
                         .header("Authorization", "Bearer " + facultyToken))
                 .andExpect(status().isConflict())
@@ -461,6 +461,99 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         .param("limit", "3"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].id").value(org.hamcrest.Matchers.lessThan(nextBeforeId.intValue())));
+    }
+
+    @Test
+    void labInchargeApprovesWholeLabBookingsAndAdminCanOverrideDecisions() throws Exception {
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String cseIcToken = loginAndGetAccessToken("cselabincharge@vnrvjiet.in", "Campus@123");
+        String eceIcToken = loginAndGetAccessToken("ecelabincharge@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
+        String clubToken = loginAndGetAccessToken("roboticsclub@vnrvjiet.in", "Campus@123");
+        String tag = shortId();
+
+        Long cseIcId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email = 'cselabincharge@vnrvjiet.in'", Long.class);
+        Long labId = createResource(adminToken, Map.of(
+                "code", "OVRLAB-" + tag,
+                "name", "Override Test Lab " + tag,
+                "resourceType", "LAB",
+                "capacity", 30,
+                "amenities", List.of("computers"),
+                "inchargeUserId", cseIcId
+        ));
+
+        // 1. Faculty books the whole LAB -> CSE Lab In-Charge sees it in pending queue; ECE In-Charge gets 403
+        Long facBookingId = holdAndConfirm(
+                facultyToken, labId, campusTime(7, 10, 0), campusTime(7, 12, 0), "OS Lab Exam", "ovr-fac-" + tag);
+
+        mockMvc.perform(get("/api/v1/approvals/pending")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.bookingId == " + facBookingId + ")]").exists());
+
+        mockMvc.perform(post("/api/v1/approvals/" + facBookingId + "/approve")
+                        .header("Authorization", "Bearer " + eceIcToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN_APPROVER"));
+
+        // CSE Lab In-Charge approves whole-lab booking -> CONFIRMED
+        mockMvc.perform(post("/api/v1/approvals/" + facBookingId + "/approve")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.qrPassAvailable").value(true));
+
+        // Lab In-Charge CANNOT override an already-confirmed booking
+        mockMvc.perform(post("/api/v1/approvals/" + facBookingId + "/reject")
+                        .header("Authorization", "Bearer " + cseIcToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Changed mind"))))
+                .andExpect(status().isConflict());
+
+        // ADMIN CAN override the Lab In-Charge's approval -> REJECTED
+        mockMvc.perform(post("/api/v1/approvals/" + facBookingId + "/reject")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Directorate priority event"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        // 2. Club Rep books whole LAB -> CSE Lab In-Charge rejects -> ADMIN overrides to CONFIRMED!
+        Long clubBookingId = holdAndConfirm(
+                clubToken, labId, campusTime(7, 14, 0), campusTime(7, 16, 0), "Robotics Sprint", "ovr-club-" + tag);
+
+        mockMvc.perform(post("/api/v1/approvals/" + clubBookingId + "/reject")
+                        .header("Authorization", "Bearer " + cseIcToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Lab maintenance"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"));
+
+        // ADMIN overrides rejection -> CONFIRMED with QR pass!
+        mockMvc.perform(post("/api/v1/approvals/" + clubBookingId + "/approve")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.qrPassAvailable").value(true));
+
+        // 3. Lab In-Charge cannot self-approve their own booking on their lab
+        Long selfBookingId = holdAndConfirm(
+                cseIcToken, labId, campusTime(3, 10, 0), campusTime(3, 12, 0), "Department workshop", "ovr-self-" + tag);
+        mockMvc.perform(post("/api/v1/approvals/" + selfBookingId + "/approve")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN_APPROVER"));
+
+        // 4. GET /api/v1/approvals/recent is ADMIN-only and lists decided bookings for override
+        mockMvc.perform(get("/api/v1/approvals/recent")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/approvals/recent")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.bookingId == " + clubBookingId + ")]").exists())
+                .andExpect(jsonPath("$[?(@.bookingId == " + facBookingId + ")]").exists());
     }
 
     private Long createResource(String adminToken, Map<String, Object> body) throws Exception {

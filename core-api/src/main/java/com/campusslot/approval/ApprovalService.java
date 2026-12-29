@@ -11,13 +11,18 @@ import com.campusslot.booking.BookingStatus;
 import com.campusslot.common.ApiErrorException;
 import com.campusslot.common.ErrorCode;
 import com.campusslot.resource.Resource;
+import com.campusslot.resource.ResourceRepository;
 import com.campusslot.resource.ResourceType;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -25,12 +30,25 @@ import java.util.Map;
 public class ApprovalService {
 
     private final BookingRepository bookingRepository;
+    private final ResourceRepository resourceRepository;
+    private final BookingService bookingService;
     private final AuditService auditService;
+    private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
 
-    public ApprovalService(BookingRepository bookingRepository, AuditService auditService, Clock clock) {
+    public ApprovalService(
+            BookingRepository bookingRepository,
+            ResourceRepository resourceRepository,
+            BookingService bookingService,
+            AuditService auditService,
+            NamedParameterJdbcTemplate jdbc,
+            Clock clock
+    ) {
         this.bookingRepository = bookingRepository;
+        this.resourceRepository = resourceRepository;
+        this.bookingService = bookingService;
         this.auditService = auditService;
+        this.jdbc = jdbc;
         this.clock = clock;
     }
 
@@ -44,6 +62,14 @@ public class ApprovalService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public List<BookingDtos.PendingApprovalResponse> listRecentDecisions() {
+        return bookingRepository.findRecentDecisionsForAdmin(clock.instant()).stream()
+                .limit(50)
+                .map(BookingDtos.PendingApprovalResponse::from)
+                .toList();
+    }
+
     @Transactional
     public BookingService.BookingActionOutcome approve(AuthenticatedUser actor, Long bookingId) {
         Booking booking = bookingRepository.findByIdWithResourceForUpdate(bookingId)
@@ -51,29 +77,77 @@ public class ApprovalService {
 
         assertAuthorizedApprover(actor, booking);
 
-        if (booking.getStatus() != BookingStatus.PENDING_APPROVAL) {
+        BookingStatus fromStatus = booking.getStatus();
+        boolean isAdminOverride = actor.isAdmin() && fromStatus == BookingStatus.REJECTED;
+
+        if (fromStatus != BookingStatus.PENDING_APPROVAL && !isAdminOverride) {
             throw new ApiErrorException(
                     HttpStatus.CONFLICT,
                     ErrorCode.INVALID_STATE_TRANSITION,
-                    "Booking is not pending approval (status=" + booking.getStatus() + ")"
+                    "Booking is not pending approval (status=" + fromStatus + ")"
             );
         }
 
         Instant now = clock.instant();
         if (!now.isBefore(booking.getStartTime())) {
-            booking.transitionTo(BookingStatus.EXPIRED, null, now);
-            auditService.recordSystemBookingEvent(
-                    booking.getId(),
-                    "APPROVAL_EXPIRED",
-                    BookingStatus.PENDING_APPROVAL.name(),
-                    BookingStatus.EXPIRED.name(),
-                    "Approval request expired before decision",
-                    Map.of("resourceCode", booking.getResource().getCode())
-            );
+            if (fromStatus == BookingStatus.PENDING_APPROVAL) {
+                booking.transitionTo(BookingStatus.EXPIRED, null, now);
+                auditService.recordSystemBookingEvent(
+                        booking.getId(),
+                        "APPROVAL_EXPIRED",
+                        BookingStatus.PENDING_APPROVAL.name(),
+                        BookingStatus.EXPIRED.name(),
+                        "Approval request expired before decision",
+                        Map.of("resourceCode", booking.getResource().getCode())
+                );
+            }
             return BookingService.BookingActionOutcome.expired(
                     ErrorCode.INVALID_STATE_TRANSITION,
-                    "Approval request expired because startTime has already passed"
+                    "Cannot approve booking because startTime has already passed"
             );
+        }
+
+        // Admin overriding a REJECTED booking must re-check hierarchy availability under lock
+        if (isAdminOverride) {
+            Resource res = booking.getResource();
+            Long lockTargetId = res.getLockTargetId();
+            resourceRepository.findAllByIdInOrderByIdAscForUpdate(List.of(lockTargetId));
+
+            List<Long> scopeIds = new ArrayList<>();
+            scopeIds.add(lockTargetId);
+            if (res.getResourceType() == ResourceType.LAB || res.getResourceType() == ResourceType.LAB_SEAT) {
+                scopeIds.addAll(resourceRepository.findChildIdsByParentId(lockTargetId));
+            }
+            bookingService.expireStaleHoldsInScope(scopeIds, booking.getStartTime(), booking.getEndTime(), now);
+
+            String resourceClause = switch (res.getResourceType()) {
+                case LAB_SEAT -> " (b.resource_id = :resourceId OR b.resource_id = :parentId) ";
+                case LAB -> " (b.resource_id = :resourceId OR r.parent_id = :resourceId) ";
+                default -> " b.resource_id = :resourceId ";
+            };
+            Long conflicts = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM bookings b
+                    JOIN resources r ON r.id = b.resource_id
+                    WHERE b.id <> :bookingId
+                      AND b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
+                      AND (b.status <> 'HELD' OR b.hold_expires_at > :now)
+                      AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange(:start, :end, '[)')
+                      AND """ + resourceClause,
+                    new MapSqlParameterSource()
+                            .addValue("bookingId", booking.getId())
+                            .addValue("resourceId", res.getId())
+                            .addValue("parentId", res.getParentId(), java.sql.Types.BIGINT)
+                            .addValue("start", Timestamp.from(booking.getStartTime()))
+                            .addValue("end", Timestamp.from(booking.getEndTime()))
+                            .addValue("now", Timestamp.from(now)),
+                    Long.class);
+            if (conflicts != null && conflicts > 0) {
+                throw new ApiErrorException(
+                        HttpStatus.CONFLICT,
+                        ErrorCode.BOOKING_CONFLICT,
+                        "Cannot override rejection: another active booking now occupies this slot"
+                );
+            }
         }
 
         booking.transitionTo(BookingStatus.CONFIRMED, null, now);
@@ -82,10 +156,10 @@ public class ApprovalService {
                 booking.getId(),
                 actor.id(),
                 actor.role().name(),
-                "BOOKING_APPROVED",
-                BookingStatus.PENDING_APPROVAL.name(),
+                isAdminOverride ? "ADMIN_OVERRIDE_APPROVED" : "BOOKING_APPROVED",
+                fromStatus.name(),
                 BookingStatus.CONFIRMED.name(),
-                null,
+                isAdminOverride ? "Admin override of rejected booking" : null,
                 Map.of("resourceCode", booking.getResource().getCode(), "approverId", actor.id())
         );
 
@@ -102,23 +176,34 @@ public class ApprovalService {
 
         assertAuthorizedApprover(actor, booking);
 
-        if (booking.getStatus() != BookingStatus.PENDING_APPROVAL) {
+        BookingStatus fromStatus = booking.getStatus();
+        boolean isAdminOverride = actor.isAdmin() && fromStatus == BookingStatus.CONFIRMED;
+
+        if (fromStatus != BookingStatus.PENDING_APPROVAL && !isAdminOverride) {
             throw new ApiErrorException(
                     HttpStatus.CONFLICT,
                     ErrorCode.INVALID_STATE_TRANSITION,
-                    "Booking is not pending approval (status=" + booking.getStatus() + ")"
+                    "Booking is not pending approval (status=" + fromStatus + ")"
             );
         }
 
         Instant now = clock.instant();
+        if (isAdminOverride && !now.isBefore(booking.getEndTime())) {
+            throw new ApiErrorException(
+                    HttpStatus.CONFLICT,
+                    ErrorCode.INVALID_STATE_TRANSITION,
+                    "Cannot override a booking that has already ended"
+            );
+        }
+
         String trimmedReason = reason.trim();
         booking.transitionTo(BookingStatus.REJECTED, null, now);
         auditService.record(
                 booking.getId(),
                 actor.id(),
                 actor.role().name(),
-                "BOOKING_REJECTED",
-                BookingStatus.PENDING_APPROVAL.name(),
+                isAdminOverride ? "ADMIN_OVERRIDE_REJECTED" : "BOOKING_REJECTED",
+                fromStatus.name(),
                 BookingStatus.REJECTED.name(),
                 trimmedReason,
                 Map.of("resourceCode", booking.getResource().getCode(), "approverId", actor.id())
@@ -132,17 +217,27 @@ public class ApprovalService {
             return;
         }
         if (actor.role() == Role.LAB_INCHARGE) {
+            if (actor.id().equals(booking.getUserId())) {
+                throw new ApiErrorException(
+                        HttpStatus.FORBIDDEN,
+                        ErrorCode.FORBIDDEN_APPROVER,
+                        "Lab In-Charge cannot approve or reject their own booking"
+                );
+            }
             Resource res = booking.getResource();
             Resource parent = res.getParent();
-            if (res.getResourceType() == ResourceType.LAB_SEAT
+            boolean ownsLab = res.getResourceType() == ResourceType.LAB
+                    && actor.id().equals(res.getInchargeUserId());
+            boolean ownsSeatLab = res.getResourceType() == ResourceType.LAB_SEAT
                     && parent != null
-                    && actor.id().equals(parent.getInchargeUserId())) {
+                    && actor.id().equals(parent.getInchargeUserId());
+            if (ownsLab || ownsSeatLab) {
                 return;
             }
             throw new ApiErrorException(
                     HttpStatus.FORBIDDEN,
                     ErrorCode.FORBIDDEN_APPROVER,
-                    "Lab In-Charge can only approve or reject seat requests in their assigned lab"
+                    "Lab In-Charge can only approve or reject bookings for their assigned lab"
             );
         }
         throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN_APPROVER, "Not authorized to approve this booking");

@@ -213,9 +213,6 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
             roomIds.add(createSeat(adminToken, labId, "QS-" + tag + "-" + i));
         }
 
-        Instant start = campusTime(4, 14, 0);
-        Instant end = campusTime(4, 15, 0);
-
         CountDownLatch ready = new CountDownLatch(roomIds.size());
         CountDownLatch go = new CountDownLatch(1);
         List<Integer> statuses = Collections.synchronizedList(new ArrayList<>());
@@ -224,6 +221,9 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
             List<Future<?>> futures = new ArrayList<>();
             for (int i = 0; i < roomIds.size(); i++) {
                 Long rid = roomIds.get(i);
+                // Non-overlapping slots so this specifically exercises the max-2 active booking quota
+                Instant slotStart = campusTime(4, 9 + i, 0);
+                Instant slotEnd = campusTime(4, 10 + i, 0);
                 String key = "quota-" + tag + "-" + i;
                 futures.add(pool.submit(() -> {
                     ready.countDown();
@@ -235,8 +235,8 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
                                         .contentType(MediaType.APPLICATION_JSON)
                                         .content(objectMapper.writeValueAsString(Map.of(
                                                 "resourceId", rid,
-                                                "startTime", start.toString(),
-                                                "endTime", end.toString()
+                                                "startTime", slotStart.toString(),
+                                                "endTime", slotEnd.toString()
                                         ))))
                                 .andReturn();
                         statuses.add(res.getResponse().getStatus());
@@ -254,6 +254,46 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
 
         assertThat(statuses.stream().filter(s -> s == 201).count()).isEqualTo(2);
         assertThat(statuses.stream().filter(s -> s == 409).count()).isEqualTo(roomIds.size() - 2);
+    }
+
+    @Test
+    void sameUserCannotDoubleBookTwoDifferentSeatsAtOverlappingTime() throws Exception {
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String tag = shortId();
+        String studentToken = registerAndLoginStudent("dbl." + tag + "@vnrvjiet.in", "Double Book Student");
+
+        Long labId = createLab(adminToken, "DBLLAB-" + tag);
+        Long seat1 = createSeat(adminToken, labId, "DBL-" + tag + "-S01");
+        Long seat2 = createSeat(adminToken, labId, "DBL-" + tag + "-S02");
+
+        Instant start = campusTime(3, 10, 0);
+        Instant end = campusTime(3, 11, 0);
+
+        // First seat hold succeeds
+        mockMvc.perform(post("/api/v1/bookings/holds")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .header("Idempotency-Key", "dbl-1-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", seat1,
+                                "startTime", start.toString(),
+                                "endTime", end.toString()
+                        ))))
+                .andExpect(status().isCreated());
+
+        // Second seat hold in overlapping window by same user is rejected with 409 BOOKING_CONFLICT
+        mockMvc.perform(post("/api/v1/bookings/holds")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .header("Idempotency-Key", "dbl-2-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", seat2,
+                                "startTime", start.plus(30, ChronoUnit.MINUTES).toString(),
+                                "endTime", end.plus(30, ChronoUnit.MINUTES).toString()
+                        ))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("BOOKING_CONFLICT"))
+                .andExpect(jsonPath("$.doubleBooking").value(true));
     }
 
     @Test

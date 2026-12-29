@@ -258,6 +258,7 @@
                   <span id="holdPurposeLabel">Purpose</span>
                   <input id="holdPurpose" placeholder="e.g. DSA lab practice or workshop" />
                 </label>
+                <div id="conflictWarningBox" class="callout callout-danger hidden" role="alert"></div>
                 <button type="submit" id="holdSubmitBtn" class="btn btn-primary btn-block">Hold slot for 5 minutes</button>
               </form>
 
@@ -308,9 +309,9 @@
         <div id="myBookingsList" class="data-list"></div>
       </section>
 
-      <!-- APPROVALS (Lab In-Charge for their lab seats, Admin for all requests) -->
+      <!-- APPROVALS (Lab In-Charge for their lab, Admin for all + overrides) -->
       <section id="view-approvals" class="view-panel hidden">
-        <div class="panel-bar">
+        <div class="panel-bar compact-mobile">
           <div>
             <h1>Pending approvals</h1>
             <p id="approvalsSub" class="muted">Review reservation requests. Rejections require a clear reason.</p>
@@ -318,6 +319,16 @@
           <button id="refreshApprovalsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
         <div id="approvalsList" class="data-list"></div>
+
+        <div id="adminOverrideSection" class="hidden" style="margin-top:1.5rem;">
+          <div class="panel-bar compact-mobile">
+            <div>
+              <h2>Recent decisions (Admin override)</h2>
+              <p class="muted">Override a Lab In-Charge's approval or rejection on upcoming bookings.</p>
+            </div>
+          </div>
+          <div id="recentDecisionsList" class="data-list"></div>
+        </div>
       </section>
 
       <!-- SECURITY DESK: QR VERIFICATION, CHECK-OUT & DOOR LOCKS -->

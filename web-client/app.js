@@ -8,10 +8,14 @@ let auditNextBeforeId = null;
 let cameraStream = null;
 let scanLoopActive = false;
 
-// Grouped-lab state for STUDENT seat picker
+// Grouped-lab & live conflict-check state
 let cachedLabsWithSeats = [];
 let activeSheetLabId = null;
+let activeSheetResourceId = null;
+let activeSheetResourceType = null;
 let selectedSeatId = null;
+let activeScheduleBlocks = [];
+let myActiveBookings = [];
 let cachedAdminUsers = [];
 let cachedAdminRooms = [];
 
@@ -176,8 +180,9 @@ function setSession(token, user) {
   $("filterForm").classList.toggle("hidden", isStudent);
 
   $("approvalsSub").textContent = user.role === "LAB_INCHARGE"
-    ? "Review student workstation seat requests for your assigned lab."
-    : "Review pending requests from students, club reps, and faculty.";
+    ? "Review whole-lab and workstation seat requests for your assigned lab."
+    : "Review pending requests from students, club reps, and faculty. You can also override lab in-charge decisions below.";
+  $("adminOverrideSection").classList.toggle("hidden", !isAdmin);
 
   // Seed sensible 9:00 AM - 6:00 PM windows
   const win = defaultCampusWindow(60);
@@ -191,10 +196,23 @@ function setSession(token, user) {
   if (isSecurityOnly) {
     switchView("security");
   } else {
+    refreshMyActiveBookings();
     switchView("explore");
     if (isStudent) loadGroupedLabs();
     else loadResources();
   }
+}
+
+async function refreshMyActiveBookings() {
+  if (!currentUser || currentUser.role === "SECURITY") return;
+  const { ok, data } = await api("/api/v1/bookings/me?size=50");
+  if (!ok) return;
+  const now = Date.now();
+  myActiveBookings = (data.items || []).filter((b) =>
+    ["HELD", "PENDING_APPROVAL", "CONFIRMED"].includes(b.status)
+    && new Date(b.endTime).getTime() > now
+    && (b.status !== "HELD" || !b.holdExpiresAt || new Date(b.holdExpiresAt).getTime() > now)
+  );
 }
 
 function clearSession() {
@@ -519,7 +537,11 @@ function openBookingSheet() {
 
 function closeBookingSheet() {
   activeSheetLabId = null;
+  activeSheetResourceId = null;
+  activeSheetResourceType = null;
   selectedSeatId = null;
+  activeScheduleBlocks = [];
+  $("conflictWarningBox").classList.add("hidden");
   $("bookingPanel").classList.add("hidden");
   $("bookingSheetBackdrop").classList.add("hidden");
 }
@@ -539,12 +561,20 @@ document.querySelectorAll("[data-duration]").forEach((chip) => {
     const em = String(endTotal % 60).padStart(2, "0");
     $("holdEndTime").value = `${eh}:${em}`;
     if (activeSheetLabId) refreshLabSeatGridInSheet();
+    checkLiveConflicts();
   });
 });
 
-["holdDate", "holdStartTime", "holdEndTime"].forEach((id) => {
-  $(id).addEventListener("change", () => {
-    if (activeSheetLabId) refreshLabSeatGridInSheet();
+$("holdDate").addEventListener("change", async () => {
+  if (activeSheetLabId) await refreshLabSeatGridInSheet();
+  if (activeSheetResourceId) await loadSchedulePreview(activeSheetResourceId);
+  checkLiveConflicts();
+});
+
+["holdStartTime", "holdEndTime"].forEach((id) => {
+  $(id).addEventListener("change", async () => {
+    if (activeSheetLabId) await refreshLabSeatGridInSheet();
+    checkLiveConflicts();
   });
 });
 
@@ -552,6 +582,8 @@ async function openLabSeatSheet(labId) {
   const lab = cachedLabsWithSeats.find((l) => l.labId === labId);
   if (!lab) return;
   activeSheetLabId = labId;
+  activeSheetResourceId = labId;
+  activeSheetResourceType = "LAB_SEAT";
   selectedSeatId = null;
   openBookingSheet();
 
@@ -559,6 +591,7 @@ async function openLabSeatSheet(labId) {
   $("bookingPanelSub").textContent = `${lab.code}${lab.inchargeName ? ` · In-Charge: ${lab.inchargeName}` : ""}`;
   $("holdResourceId").value = "";
   $("preemptBox").classList.add("hidden");
+  $("conflictWarningBox").classList.add("hidden");
   $("seatPickerSection").classList.remove("hidden");
   $("holdPurposeLabel").textContent = "Purpose (optional)";
   $("holdPurpose").required = false;
@@ -570,7 +603,8 @@ async function openLabSeatSheet(labId) {
   $("holdEndTime").value = $("labWinEndTime").value;
 
   renderSeatGrid(lab);
-  await loadSchedulePreview(lab.labId);
+  await Promise.all([loadSchedulePreview(lab.labId), refreshMyActiveBookings()]);
+  checkLiveConflicts();
 }
 
 async function refreshLabSeatGridInSheet() {
@@ -621,12 +655,15 @@ function renderSeatGrid(lab) {
         b.classList.toggle("selected", isSel);
         b.setAttribute("aria-checked", String(isSel));
       });
+      checkLiveConflicts();
     });
   });
 }
 
-async function openBookingPanel(resourceId, code, name) {
+async function openBookingPanel(resourceId, code, name, resourceType) {
   activeSheetLabId = null;
+  activeSheetResourceId = resourceId;
+  activeSheetResourceType = resourceType;
   selectedSeatId = null;
   openBookingSheet();
   $("bookingPanelTitle").textContent = name;
@@ -634,6 +671,7 @@ async function openBookingPanel(resourceId, code, name) {
   $("holdResourceId").value = String(resourceId);
   $("holdSubmitBtn").disabled = false;
   $("preemptBox").classList.add("hidden");
+  $("conflictWarningBox").classList.add("hidden");
   $("seatPickerSection").classList.add("hidden");
 
   const needsPurpose = ["CLUB_REP", "FACULTY", "LAB_INCHARGE"].includes(currentUser?.role);
@@ -643,6 +681,9 @@ async function openBookingPanel(resourceId, code, name) {
   const noteEl = $("bookingApprovalNote");
   if (currentUser?.role === "ADMIN") {
     noteEl.classList.add("hidden");
+  } else if (resourceType === "LAB") {
+    noteEl.classList.remove("hidden");
+    noteEl.innerHTML = `<strong>Lab In-Charge approval required</strong><span>Confirming your hold sends it to the Lab In-Charge (or Campus Admin) for approval. Your QR pass is issued once approved.</span>`;
   } else {
     noteEl.classList.remove("hidden");
     noteEl.innerHTML = `<strong>Admin approval required</strong><span>Confirming your hold submits it to Campus Admin. Your QR pass is issued upon approval.</span>`;
@@ -653,7 +694,8 @@ async function openBookingPanel(resourceId, code, name) {
   $("holdStartTime").value = toTimeValue(win.start);
   $("holdEndTime").value = toTimeValue(win.end);
 
-  await loadSchedulePreview(resourceId);
+  await Promise.all([loadSchedulePreview(resourceId), refreshMyActiveBookings()]);
+  checkLiveConflicts();
 }
 
 async function loadSchedulePreview(resourceId) {
@@ -662,13 +704,15 @@ async function loadSchedulePreview(resourceId) {
   sched.innerHTML = `<div class="muted">Loading schedule…</div>`;
   const { ok, data } = await api(`/api/v1/resources/${resourceId}/schedule?date=${dateStr}`);
   if (!ok) {
+    activeScheduleBlocks = [];
     sched.innerHTML = `<div class="muted">Schedule unavailable.</div>`;
     return;
   }
+  activeScheduleBlocks = data.blocks || [];
   sched.innerHTML = `
     <h3>Schedule · ${escapeHtml(data.date)} (9:00 AM - 6:00 PM)</h3>
-    ${data.blocks.length
-      ? data.blocks.map((b) => `
+    ${activeScheduleBlocks.length
+      ? activeScheduleBlocks.map((b) => `
         <div class="schedule-item">
           <div>
             <div class="tabular"><strong>${fmtTime(b.startTime)} - ${fmtTime(b.endTime)}</strong></div>
@@ -680,32 +724,106 @@ async function loadSchedulePreview(resourceId) {
   `;
 }
 
+function checkLiveConflicts() {
+  const box = $("conflictWarningBox");
+  const btn = $("holdSubmitBtn");
+  const dateVal = $("holdDate").value;
+  const startVal = $("holdStartTime").value;
+  const endVal = $("holdEndTime").value;
+  if (!dateVal || !startVal || !endVal) return;
+
+  const startMs = new Date(`${dateVal}T${startVal}:00`).getTime();
+  const endMs = new Date(`${dateVal}T${endVal}:00`).getTime();
+
+  if (endMs <= startMs) {
+    box.classList.remove("hidden");
+    box.innerHTML = `<strong>Invalid time window</strong><span>End time must be after start time.</span>`;
+    btn.disabled = true;
+    return;
+  }
+
+  // 1. Check user self-double-booking across any space (non-Admin)
+  if (currentUser && currentUser.role !== "ADMIN") {
+    const selfOverlap = myActiveBookings.find((b) =>
+      new Date(b.startTime).getTime() < endMs && new Date(b.endTime).getTime() > startMs
+    );
+    if (selfOverlap) {
+      box.classList.remove("hidden");
+      box.innerHTML = `<strong>Double booking not allowed</strong><span>You already have an active booking on <code>${escapeHtml(selfOverlap.resourceCode)}</code> (${escapeHtml(fmtTimeRange(selfOverlap.startTime, selfOverlap.endTime))}).</span>`;
+      btn.disabled = true;
+      return;
+    }
+  }
+
+  // 2. Check resource-level overlap on top-level room bookings
+  if (!activeSheetLabId) {
+    const roomOverlap = activeScheduleBlocks.find((b) =>
+      new Date(b.startTime).getTime() < endMs && new Date(b.endTime).getTime() > startMs
+    );
+    if (roomOverlap) {
+      const canPreemptLab = activeSheetResourceType === "LAB"
+        && ["LAB_INCHARGE", "ADMIN"].includes(currentUser?.role);
+      if (canPreemptLab) {
+        box.classList.remove("hidden");
+        box.innerHTML = `<strong>Existing lab activity</strong><span>Overlaps ${escapeHtml(roomOverlap.resourceCode)} (${escapeHtml(fmtTime(roomOverlap.startTime))} - ${escapeHtml(fmtTime(roomOverlap.endTime))}). Submit to check if student seats can be preempted.</span>`;
+        btn.disabled = false;
+        return;
+      }
+      box.classList.remove("hidden");
+      box.innerHTML = `<strong>Slot already booked</strong><span>This space is occupied from ${escapeHtml(fmtTime(roomOverlap.startTime))} to ${escapeHtml(fmtTime(roomOverlap.endTime))} (${escapeHtml(formatType(roomOverlap.status))}). Pick another time.</span>`;
+      btn.disabled = true;
+      return;
+    }
+  } else if (!selectedSeatId) {
+    box.classList.remove("hidden");
+    box.innerHTML = `<strong>No seats available</strong><span>All workstations in this lab are occupied for this time window.</span>`;
+    btn.disabled = true;
+    return;
+  }
+
+  box.classList.add("hidden");
+  btn.disabled = false;
+}
+
 $("holdForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("preemptBox").classList.add("hidden");
+  $("conflictWarningBox").classList.add("hidden");
   const resourceId = Number($("holdResourceId").value);
   if (!resourceId) return showToast("Select an available seat first.", "err");
   const startIso = combineDateTimeIso($("holdDate").value, $("holdStartTime").value);
   const endIso = combineDateTimeIso($("holdDate").value, $("holdEndTime").value);
   const purpose = $("holdPurpose").value.trim() || null;
 
-  const { ok, data } = await api("/api/v1/bookings/holds", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-    body: JSON.stringify({ resourceId, startTime: startIso, endTime: endIso, purpose }),
-  });
+  const btn = $("holdSubmitBtn");
+  btn.disabled = true;
+  try {
+    const { ok, data } = await api("/api/v1/bookings/holds", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
+      body: JSON.stringify({ resourceId, startTime: startIso, endTime: endIso, purpose }),
+    });
 
-  if (!ok) {
-    if (data?.canPreempt && data?.preemptableBookingIds?.length) {
-      renderPreemptBox(resourceId, startIso, endIso, purpose, data.preemptableBookingIds);
-      return;
+    if (!ok) {
+      if (data?.canPreempt && data?.preemptableBookingIds?.length) {
+        renderPreemptBox(resourceId, startIso, endIso, purpose, data.preemptableBookingIds);
+        return;
+      }
+      $("conflictWarningBox").classList.remove("hidden");
+      $("conflictWarningBox").innerHTML = `<strong>Booking conflict</strong><span>${escapeHtml(data?.detail || "Could not place hold on this slot.")}</span>`;
+      if (activeSheetLabId) await refreshLabSeatGridInSheet();
+      if (activeSheetResourceId) await loadSchedulePreview(activeSheetResourceId);
+      await refreshMyActiveBookings();
+      return showToast(data?.detail || "Could not place hold on this slot.", "err");
     }
-    return showToast(data?.detail || "Could not place hold on this slot.", "err");
+    closeBookingSheet();
+    showActiveHoldBanner(data);
+    showToast(`Hold #${data.id} placed. Confirm before it expires.`, "ok");
+    await refreshMyActiveBookings();
+    if (currentUser?.role === "STUDENT") loadGroupedLabs();
+  } finally {
+    btn.disabled = false;
   }
-  closeBookingSheet();
-  showActiveHoldBanner(data);
-  showToast(`Hold #${data.id} placed. Confirm before it expires.`, "ok");
-  if (currentUser?.role === "STUDENT") loadGroupedLabs();
 });
 
 function showActiveHoldBanner(booking) {
@@ -955,6 +1073,90 @@ async function loadPendingApprovals() {
     });
     if (!r.ok) return showToast(r.data?.detail || "Rejection failed", "err");
     showToast(`Request #${id} rejected`, "ok");
+    loadPendingApprovals();
+  }));
+
+  if (currentUser?.role === "ADMIN") {
+    loadRecentDecisions();
+  }
+}
+
+async function loadRecentDecisions() {
+  const el = $("recentDecisionsList");
+  if (!el) return;
+  renderSkeletons(el, 2);
+  const { ok, data } = await api("/api/v1/approvals/recent");
+  if (!ok) {
+    el.innerHTML = "";
+    return;
+  }
+  if (!data.length) {
+    el.innerHTML = `<div class="muted">No upcoming approved or rejected bookings yet.</div>`;
+    return;
+  }
+  el.innerHTML = data.map((p) => {
+    const isRejected = p.status === "REJECTED";
+    return `
+      <article class="data-row">
+        <div class="data-row-head">
+          <div>
+            <div class="data-row-title">${escapeHtml(p.purpose || formatType(p.resourceType) + " booking")} <code class="tabular">#${p.bookingId}</code></div>
+            <div class="data-row-meta">
+              <code>${escapeHtml(p.resourceCode)}</code>
+              ${p.parentResourceCode ? `<span>in <code>${escapeHtml(p.parentResourceCode)}</code></span>` : ""}
+              <span class="badge ${statusBadgeClass(p.status)}">${escapeHtml(formatType(p.status))}</span>
+              <span>${escapeHtml(p.requesterName)}</span>
+              <span class="tabular">${fmtTimeRange(p.startTime, p.endTime)}</span>
+            </div>
+          </div>
+          <div class="data-row-actions">
+            ${isRejected
+              ? `<button type="button" class="btn btn-ok btn-sm" data-ovr-approve="${p.bookingId}">Override: Approve</button>`
+              : `<button type="button" class="btn btn-secondary btn-sm" data-ovr-toggle-reject="${p.bookingId}">Override: Reject…</button>`}
+          </div>
+        </div>
+        ${!isRejected ? `
+          <form class="inline-reject hidden" data-ovr-reject-form="${p.bookingId}">
+            <label class="field">
+              <span>Override reason</span>
+              <input name="reason" required placeholder="e.g. Priority institutional event" />
+            </label>
+            <div class="data-row-actions">
+              <button type="submit" class="btn btn-danger btn-sm">Confirm override rejection</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-ovr-cancel-reject="${p.bookingId}">Cancel</button>
+            </div>
+          </form>
+        ` : ""}
+      </article>
+    `;
+  }).join("");
+
+  el.querySelectorAll("[data-ovr-approve]").forEach((btn) => btn.addEventListener("click", async () => {
+    const r = await api(`/api/v1/approvals/${btn.dataset.ovrApprove}/approve`, { method: "POST" });
+    if (!r.ok) return showToast(r.data?.detail || "Override approval failed", "err");
+    showToast(`Overridden: #${btn.dataset.ovrApprove} is now Confirmed`, "ok");
+    loadPendingApprovals();
+  }));
+  el.querySelectorAll("[data-ovr-toggle-reject]").forEach((btn) => btn.addEventListener("click", () => {
+    const form = el.querySelector(`[data-ovr-reject-form="${btn.dataset.ovrToggleReject}"]`);
+    form.classList.remove("hidden");
+    form.querySelector("input").focus();
+  }));
+  el.querySelectorAll("[data-ovr-cancel-reject]").forEach((btn) => btn.addEventListener("click", () => {
+    el.querySelector(`[data-ovr-reject-form="${btn.dataset.ovrCancelReject}"]`).classList.add("hidden");
+  }));
+  el.querySelectorAll("[data-ovr-reject-form]").forEach((form) => form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = form.dataset.ovrRejectForm;
+    const reason = form.elements.reason.value.trim();
+    if (!reason) return;
+    const r = await api(`/api/v1/approvals/${id}/reject`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Override rejection failed", "err");
+    showToast(`Overridden: #${id} rejected`, "ok");
     loadPendingApprovals();
   }));
 }
