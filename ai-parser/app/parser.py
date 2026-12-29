@@ -64,6 +64,8 @@ _WEEKDAY_RE = r"(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|
 _MONTH_RE = r"(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)"
 
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]+")
+_CAMPUS_OPEN = time(9, 0)
+_CAMPUS_CLOSE = time(18, 0)
 
 
 def parse_query(req: ParseSearchRequest) -> ParseSearchResponse:
@@ -104,11 +106,13 @@ def parse_query(req: ParseSearchRequest) -> ParseSearchResponse:
 
         if candidate_end <= candidate_start:
             warnings.append("invalid_time_range")
-        elif (candidate_end - candidate_start) > timedelta(hours=8):
-            warnings.append("duration_exceeds_max_8h")
+        elif (candidate_end - candidate_start) > timedelta(hours=9):
+            warnings.append("duration_exceeds_max_9h")
         else:
             start_time = candidate_start
             end_time = candidate_end
+            if t_start < _CAMPUS_OPEN or t_end > _CAMPUS_CLOSE:
+                warnings.append("outside_operating_hours: campus hours are 09:00-18:00")
 
     return ParseSearchResponse(
         resource_type=resource_type,
@@ -294,7 +298,7 @@ def _extract_time_range(lower: str, warnings: list[str]) -> tuple[time, time] | 
         dummy_start = datetime.combine(date(2000, 1, 1), t1)
         dummy_end = dummy_start + delta
         if dummy_end.date() != dummy_start.date():
-            warnings.append("duration_exceeds_max_8h")
+            warnings.append("duration_exceeds_max_9h")
             return None
         return (t1, dummy_end.time())
 

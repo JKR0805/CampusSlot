@@ -85,9 +85,10 @@ def test_lab_seat_precedes_lab(client: TestClient) -> None:
     assert data["end_time"] == "2026-12-28T17:00:00+05:30"
 
 
-def test_study_room_with_smart_board_and_duration_syntax(client: TestClient) -> None:
+def test_breakout_room_unsupported_and_duration_syntax(client: TestClient) -> None:
     data = _parse(client, "breakout room with smart board for 6 students at 2:30pm for 2 hours")
-    assert data["resource_type"] == "STUDY_ROOM"
+    assert data["resource_type"] is None
+    assert "unrecognized_term: breakout room" in data["warnings"]
     assert data["min_capacity"] == 6
     assert data["amenities"] == ["smart_board"]
     assert data["start_time"] == "2026-12-28T14:30:00+05:30"
@@ -123,7 +124,8 @@ def test_explicit_month_day_rolls_over_year(client: TestClient) -> None:
 
 
 def test_day_after_tomorrow(client: TestClient) -> None:
-    data = _parse(client, "study room day after tomorrow 15:00 to 16:00")
+    data = _parse(client, "classroom day after tomorrow 15:00 to 16:00")
+    assert data["resource_type"] == "CLASSROOM"
     assert data["start_time"] == "2026-12-30T15:00:00+05:30"
     assert data["end_time"] == "2026-12-30T16:00:00+05:30"
 
@@ -142,11 +144,23 @@ def test_invalid_time_range_returns_nulls_and_warning(client: TestClient) -> Non
     assert "invalid_time_range" in data["warnings"]
 
 
-def test_duration_exceeding_8_hours_returns_nulls_and_warning(client: TestClient) -> None:
-    data = _parse(client, "seminar hall tomorrow 8 am to 6 pm")
-    assert data["start_time"] is None
-    assert data["end_time"] is None
-    assert "duration_exceeds_max_8h" in data["warnings"]
+def test_full_day_9_hours_allowed_and_over_9_hours_rejected(client: TestClient) -> None:
+    ok = _parse(client, "seminar hall tomorrow 9 am to 6 pm")
+    assert ok["start_time"] == "2026-12-29T09:00:00+05:30"
+    assert ok["end_time"] == "2026-12-29T18:00:00+05:30"
+    assert not any("outside_operating_hours" in w for w in ok["warnings"])
+
+    too_long = _parse(client, "seminar hall tomorrow 8 am to 6 pm")
+    assert too_long["start_time"] is None
+    assert too_long["end_time"] is None
+    assert "duration_exceeds_max_9h" in too_long["warnings"]
+
+
+def test_outside_operating_hours_adds_warning(client: TestClient) -> None:
+    data = _parse(client, "lab tomorrow 7 pm to 8 pm")
+    assert data["start_time"] == "2026-12-29T19:00:00+05:30"
+    assert data["end_time"] == "2026-12-29T20:00:00+05:30"
+    assert "outside_operating_hours: campus hours are 09:00-18:00" in data["warnings"]
 
 
 def test_capacity_range_not_confused_with_time(client: TestClient) -> None:
@@ -182,8 +196,8 @@ def test_prompt_injection_safely_ignored(client: TestClient) -> None:
 
 
 def test_xss_script_payload_safely_ignored(client: TestClient) -> None:
-    data = _parse(client, "<script>alert(1)</script> study room with whiteboard")
-    assert data["resource_type"] == "STUDY_ROOM"
+    data = _parse(client, "<script>alert(1)</script> classroom with whiteboard")
+    assert data["resource_type"] == "CLASSROOM"
     assert data["amenities"] == ["whiteboard"]
     assert "ignored_unrecognized_input" in data["warnings"]
 

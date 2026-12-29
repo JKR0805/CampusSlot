@@ -8,7 +8,6 @@ class ResourceType(StrEnum):
     SEMINAR_HALL = "SEMINAR_HALL"
     LAB = "LAB"
     LAB_SEAT = "LAB_SEAT"
-    STUDY_ROOM = "STUDY_ROOM"
 
 
 CANONICAL_AMENITIES: frozenset[str] = frozenset(
@@ -27,9 +26,6 @@ CANONICAL_AMENITIES: frozenset[str] = frozenset(
 RESOURCE_TYPE_PATTERNS: list[tuple[str, ResourceType]] = [
     (r"\bseminar\s+halls?\b", ResourceType.SEMINAR_HALL),
     (r"\bauditoriums?\b", ResourceType.SEMINAR_HALL),
-    (r"\bstudy\s+rooms?\b", ResourceType.STUDY_ROOM),
-    (r"\bdiscussion\s+rooms?\b", ResourceType.STUDY_ROOM),
-    (r"\bbreakout\s+rooms?\b", ResourceType.STUDY_ROOM),
     (r"\blab\s+seats?\b", ResourceType.LAB_SEAT),
     (r"\bworkstations?\b", ResourceType.LAB_SEAT),
     (r"\bsingle\s+pcs?\b", ResourceType.LAB_SEAT),
@@ -56,6 +52,9 @@ AMENITY_PATTERNS: list[tuple[str, str]] = [
 
 # Known descriptive or unsupported terms that should warn rather than disappear silently.
 UNSUPPORTED_TERMS: list[str] = [
+    "study room",
+    "discussion room",
+    "breakout room",
     "quiet",
     "silent",
     "sunny",
