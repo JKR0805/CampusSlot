@@ -61,6 +61,7 @@ public class SecurityController {
     }
 
     @PatchMapping("/rooms/{resourceId}/lock-status")
+    @PreAuthorize("hasRole('SECURITY')")
     public SecurityVerificationService.RoomLockStatusResponse updateRoomLockStatus(
             @AuthenticationPrincipal AuthenticatedUser actor,
             @PathVariable Long resourceId,
@@ -70,6 +71,7 @@ public class SecurityController {
     }
 
     @PostMapping("/bookings/{bookingId}/check-out")
+    @PreAuthorize("hasRole('SECURITY')")
     public SecurityVerificationService.CheckOutResponse checkOut(
             @AuthenticationPrincipal AuthenticatedUser actor,
             @PathVariable Long bookingId,

@@ -345,6 +345,13 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.valid").value(true))
                 .andExpect(jsonPath("$.verdict").value("ALREADY_CHECKED_IN"));
 
+        // ADMIN cannot check out or lock doors (403); SECURITY can check out and lock door
+        mockMvc.perform(post("/api/v1/security/bookings/" + seatBookingId + "/check-out")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("lockRoom", false))))
+                .andExpect(status().isForbidden());
+
         // Security checks out the booking and locks the door -> COMPLETED + door LOCKED
         mockMvc.perform(post("/api/v1/security/bookings/" + seatBookingId + "/check-out")
                         .header("Authorization", "Bearer " + securityToken)
@@ -371,7 +378,13 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.valid").value(false))
                 .andExpect(jsonPath("$.verdict").value("BOOKING_COMPLETED"));
 
-        // Manual lock status toggle works on physical rooms and rejects LAB_SEAT
+        // Manual lock status toggle works for SECURITY on physical rooms, rejects ADMIN (403), and rejects LAB_SEAT
+        mockMvc.perform(patch("/api/v1/security/rooms/" + labId + "/lock-status")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("lockStatus", "LOCKED"))))
+                .andExpect(status().isForbidden());
+
         mockMvc.perform(patch("/api/v1/security/rooms/" + labId + "/lock-status")
                         .header("Authorization", "Bearer " + securityToken)
                         .contentType(MediaType.APPLICATION_JSON)

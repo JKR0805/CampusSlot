@@ -185,6 +185,13 @@ function setSession(token, user) {
     : "Review pending requests from students, club reps, and faculty. You can also override lab in-charge decisions below.";
   $("adminOverrideSection").classList.toggle("hidden", !isAdmin);
 
+  // Hide check-in/door-unlock toggle for ADMIN (read-only QR inspection only)
+  const checkInRow = $("verifyRecordCheckIn")?.closest("label");
+  if (checkInRow) {
+    checkInRow.classList.toggle("hidden", user.role !== "SECURITY");
+    $("verifyRecordCheckIn").checked = user.role === "SECURITY";
+  }
+
   // Configure Bookings tab scope for LAB_INCHARGE / ADMIN vs regular users
   const hasManagedBookings = user.role === "LAB_INCHARGE" || user.role === "ADMIN";
   $("bookingsScopeTabs").classList.toggle("hidden", !hasManagedBookings);
@@ -1277,6 +1284,7 @@ async function loadSecurityRooms() {
     el.innerHTML = `<div class="muted">No active rooms found.</div>`;
     return;
   }
+  const isSecurity = currentUser?.role === "SECURITY";
   el.innerHTML = data.map((room) => {
     const isLocked = room.lockStatus === "LOCKED";
     const nextLock = isLocked ? "UNLOCKED" : "LOCKED";
@@ -1290,11 +1298,13 @@ async function loadSecurityRooms() {
               <span class="badge ${room.currentlyOccupied ? "role-badge" : ""}">${room.currentlyOccupied ? `${room.currentBookings.length} active` : "Vacant"}</span>
             </div>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm"
-            data-toggle-lock="${room.resourceId}"
-            data-next-lock="${nextLock}">
-            ${isLocked ? "Unlock" : "Lock"}
-          </button>
+          ${isSecurity ? `
+            <button type="button" class="btn btn-secondary btn-sm"
+              data-toggle-lock="${room.resourceId}"
+              data-next-lock="${nextLock}">
+              ${isLocked ? "Unlock" : "Lock"}
+            </button>
+          ` : ""}
         </div>
         ${room.currentBookings.map((b) => `
           <div class="occupant-line">
@@ -1304,7 +1314,7 @@ async function loadSecurityRooms() {
               · <span class="tabular">${fmtTimeRange(b.startTime, b.endTime)}</span>
               ${b.checkedInAt ? ` · <span class="badge ok">Checked in</span>` : ` · <span class="badge warn">${escapeHtml(formatType(b.status))}</span>`}
             </span>
-            ${b.status === "CONFIRMED" ? `
+            ${isSecurity && b.status === "CONFIRMED" ? `
               <span class="btn-group">
                 <button type="button" class="btn btn-secondary btn-sm" data-checkout="${b.bookingId}" data-lock="false">Check out</button>
                 <button type="button" class="btn btn-primary btn-sm" data-checkout="${b.bookingId}" data-lock="true">Check out &amp; lock</button>
@@ -1434,7 +1444,7 @@ $("verifyQrForm").addEventListener("submit", async (e) => {
       bookingId: $("verifyBookingId").value ? Number($("verifyBookingId").value) : null,
       manualCode: $("verifyManualCode").value.trim() || null,
       expectedResourceId,
-      recordCheckIn: $("verifyRecordCheckIn").checked,
+      recordCheckIn: currentUser?.role === "SECURITY" && $("verifyRecordCheckIn").checked,
     }),
   });
   if (!ok) return showToast(data?.detail || "Verification failed", "err");
@@ -1449,7 +1459,7 @@ $("verifyQrForm").addEventListener("submit", async (e) => {
       <div>${escapeHtml(data.reason)}</div>
       ${data.booking ? `<div><strong>${escapeHtml(data.booking.holderName)}</strong> · ${escapeHtml(data.booking.holderEmail)} · ${escapeHtml(formatType(data.booking.holderRole))}</div>` : ""}
       ${data.booking ? `<div>Space: <code>${escapeHtml(data.booking.resourceCode)}</code> · <span class="tabular">${fmtTimeRange(data.booking.startTime, data.booking.endTime)}</span></div>` : ""}
-      ${data.valid && data.booking?.status === "CONFIRMED" ? `
+      ${currentUser?.role === "SECURITY" && data.valid && data.booking?.status === "CONFIRMED" ? `
         <div class="btn-group" style="margin-top:0.5rem;">
           <button type="button" class="btn btn-secondary btn-sm" id="verdictCheckOutBtn">Check out</button>
           <button type="button" class="btn btn-primary btn-sm" id="verdictCheckOutLockBtn">Check out &amp; lock door</button>

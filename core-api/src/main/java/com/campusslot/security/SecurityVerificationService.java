@@ -414,6 +414,13 @@ public class SecurityVerificationService {
 
         boolean doorLocked = false;
         if (request != null && Boolean.TRUE.equals(request.lockRoom())) {
+            if (actor.role() != Role.SECURITY) {
+                throw new ApiErrorException(
+                        HttpStatus.FORBIDDEN,
+                        ErrorCode.FORBIDDEN,
+                        "Only SECURITY staff can lock physical room doors"
+                );
+            }
             resourceRepository.findAllByIdInOrderByIdAscForUpdate(List.of(doorRoom.getId()));
             Long otherActive = jdbc.queryForObject("""
                     SELECT COUNT(*) FROM bookings b
@@ -544,7 +551,8 @@ public class SecurityVerificationService {
         }
 
         boolean alreadyCheckedIn = booking.getCheckedInAt() != null;
-        if (request.recordCheckIn() && !alreadyCheckedIn) {
+        boolean canRecordCheckIn = actor.role() == Role.SECURITY && request.recordCheckIn();
+        if (canRecordCheckIn && !alreadyCheckedIn) {
             booking.markCheckedIn(actor.id(), now);
             auditService.record(
                     booking.getId(),
