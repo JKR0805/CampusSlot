@@ -8,6 +8,13 @@ let auditNextBeforeId = null;
 let cameraStream = null;
 let scanLoopActive = false;
 
+// Grouped-lab state for STUDENT seat picker
+let cachedLabsWithSeats = [];
+let activeSheetLabId = null;
+let selectedSeatId = null;
+let cachedAdminUsers = [];
+let cachedAdminRooms = [];
+
 const $ = (id) => document.getElementById(id);
 
 function showToast(msg, kind = "") {
@@ -15,7 +22,7 @@ function showToast(msg, kind = "") {
   el.textContent = msg;
   el.className = "toast" + (kind ? ` ${kind}` : "");
   clearTimeout(showToast._t);
-  showToast._t = setTimeout(() => el.classList.add("hidden"), 4200);
+  showToast._t = setTimeout(() => el.classList.add("hidden"), 4500);
 }
 
 function escapeHtml(s) {
@@ -29,13 +36,35 @@ function formatType(t) {
 }
 
 function statusBadgeClass(status) {
-  if (status === "CONFIRMED" || status === "VALID_CHECKED_IN") return "ok";
-  if (["PREEMPTED", "REJECTED", "EXPIRED", "CANCELLED"].includes(status)) return "err";
+  if (["CONFIRMED", "VALID_CHECKED_IN", "COMPLETED", "UNLOCKED"].includes(status)) return "ok";
+  if (["PREEMPTED", "REJECTED", "EXPIRED", "CANCELLED", "MAINTENANCE_BLOCK"].includes(status)) return "err";
   return "warn";
 }
 
 function toLocalInput(date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+// Compute a valid future 1-hour slot strictly inside 09:00-18:00 local time
+function defaultCampusWindow(durationMins = 60) {
+  const now = new Date();
+  let start = new Date(now.getTime() + 15 * 60000);
+  start.setSeconds(0, 0);
+  const mins = start.getMinutes();
+  const rounded = Math.ceil(mins / 15) * 15;
+  start.setMinutes(rounded);
+
+  const openHour = 9;
+  const closeHour = 18;
+  const endCandidate = new Date(start.getTime() + durationMins * 60000);
+
+  if (start.getHours() < openHour) {
+    start.setHours(openHour, 0, 0, 0);
+  } else if (endCandidate.getHours() > closeHour || (endCandidate.getHours() === closeHour && endCandidate.getMinutes() > 0) || endCandidate.getDate() !== start.getDate()) {
+    start = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1, openHour, 0, 0, 0);
+  }
+  const end = new Date(start.getTime() + durationMins * 60000);
+  return { start, end };
 }
 
 function fmtTimeRange(startIso, endIso) {
@@ -80,19 +109,49 @@ function setSession(token, user) {
   $("userInfo").textContent = `${user.fullName} · ${user.email}`;
   $("roleBadge").textContent = formatType(user.role);
 
-  const isFacultyOrAdmin = user.role === "FACULTY" || user.role === "ADMIN";
-  const isSecurityOrAdmin = user.role === "SECURITY" || user.role === "ADMIN";
+  const isSecurityOnly = user.role === "SECURITY";
+  const isStudent = user.role === "STUDENT";
+  const canApprove = user.role === "LAB_INCHARGE" || user.role === "ADMIN";
+  const canSecurity = user.role === "SECURITY" || user.role === "ADMIN";
   const isAdmin = user.role === "ADMIN";
 
-  $("navApprovals").classList.toggle("hidden", !isFacultyOrAdmin);
-  $("navSecurity").classList.toggle("hidden", !isSecurityOrAdmin);
+  // SECURITY sees ONLY the Security Desk (no Explore, Empty Rooms, or Bookings tabs)
+  $("appNav").classList.toggle("hidden", isSecurityOnly);
+  $("appSection").classList.toggle("no-nav", isSecurityOnly);
+
+  $("navExplore").classList.toggle("hidden", isSecurityOnly);
+  $("navEmpty").classList.toggle("hidden", isSecurityOnly);
+  $("navBookings").classList.toggle("hidden", isSecurityOnly);
+  $("navApprovals").classList.toggle("hidden", !canApprove);
+  $("navSecurity").classList.toggle("hidden", !canSecurity);
   $("navAdmin").classList.toggle("hidden", !isAdmin);
 
-  if (user.role === "SECURITY") {
+  // Tailor Explore tab labels & filter bars for Student vs Staff/Club Rep
+  $("navExploreLabel").textContent = isStudent ? "Lab Seats" : "Explore";
+  $("exploreTitle").textContent = isStudent ? "Lab seats" : "Find a space";
+  $("exploreSub").textContent = isStudent
+    ? "Pick a lab to choose a workstation seat. Requests require Lab In-Charge approval (09:00–18:00, max 2 hrs)."
+    : "Book classrooms, labs, and seminar halls during campus hours (09:00–18:00 IST).";
+  $("studentLabWindowForm").classList.toggle("hidden", !isStudent);
+  $("filterForm").classList.toggle("hidden", isStudent);
+
+  $("approvalsSub").textContent = user.role === "LAB_INCHARGE"
+    ? "Review student workstation seat requests for your assigned lab."
+    : "Review pending requests from students, club reps, and faculty.";
+
+  // Seed sensible 09:00-18:00 windows
+  const win = defaultCampusWindow(60);
+  $("labWinStart").value = toLocalInput(win.start);
+  $("labWinEnd").value = toLocalInput(win.end);
+  $("emptyStart").value = toLocalInput(win.start);
+  $("emptyEnd").value = toLocalInput(win.end);
+
+  if (isSecurityOnly) {
     switchView("security");
   } else {
     switchView("explore");
-    loadResources();
+    if (isStudent) loadGroupedLabs();
+    else loadResources();
   }
 }
 
@@ -113,10 +172,11 @@ function switchView(name) {
   if (name !== "security") stopCameraScan();
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
   document.querySelectorAll(".view-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `view-${name}`));
+  if (name === "empty") loadEmptyRooms();
   if (name === "bookings") loadMyBookings();
   if (name === "approvals") loadPendingApprovals();
-  if (name === "security") loadActiveOccupancy();
-  if (name === "admin") loadAuditEvents(true);
+  if (name === "security") loadSecurityRooms();
+  if (name === "admin") loadAdminTab(currentAdminTab());
 }
 
 // --- Auth ---
@@ -184,8 +244,8 @@ $("logoutBtn").addEventListener("click", async () => {
 
 document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchView(b.dataset.view)));
 
-// --- Explore & Smart Search ---
-function renderSkeletons(container, count = 4) {
+// --- Explore, Grouped Lab Seats & Smart Search ---
+function renderSkeletons(container, count = 3) {
   container.innerHTML = Array.from({ length: count }, () => `<div class="skeleton" aria-hidden="true"></div>`).join("");
 }
 
@@ -218,7 +278,23 @@ $("smartSearchForm").addEventListener("submit", async (e) => {
     ${filterPills.length ? `<div class="pill-row">${filterPills.map((p) => `<span class="pill">${escapeHtml(p)}</span>`).join("")}</div>` : ""}
     ${data.warnings?.length ? `<div class="muted">${data.warnings.map(escapeHtml).join(" · ")}</div>` : ""}
   `;
-  renderResources(data.results || []);
+  if (currentUser?.role === "STUDENT") {
+    const f = data.parsedFilters;
+    if (f?.startTime && f?.endTime) {
+      $("labWinStart").value = toLocalInput(new Date(f.startTime));
+      $("labWinEnd").value = toLocalInput(new Date(f.endTime));
+    }
+    const matchingIds = new Set((data.results || []).map((r) => r.id));
+    await loadGroupedLabs(matchingIds);
+  } else {
+    renderResources(data.results || []);
+  }
+});
+
+$("studentLabWindowForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  $("smartMeta").classList.add("hidden");
+  loadGroupedLabs();
 });
 
 $("filterForm").addEventListener("submit", (e) => {
@@ -227,10 +303,71 @@ $("filterForm").addEventListener("submit", (e) => {
   loadResources();
 });
 
+async function loadGroupedLabs(filterLabIds = null) {
+  const listEl = $("resourcesList");
+  renderSkeletons(listEl, 2);
+  const startIso = new Date($("labWinStart").value).toISOString();
+  const endIso = new Date($("labWinEnd").value).toISOString();
+  const params = new URLSearchParams({ start: startIso, end: endIso });
+  const { ok, data } = await api(`/api/v1/resources/labs-with-seats?${params}`);
+  if (!ok) {
+    listEl.innerHTML = "";
+    return showToast(data?.detail || "Could not load labs", "err");
+  }
+  cachedLabsWithSeats = data.labs || [];
+  const labsToShow = filterLabIds
+    ? cachedLabsWithSeats.filter((l) => filterLabIds.has(l.labId))
+    : cachedLabsWithSeats;
+  renderGroupedLabs(labsToShow);
+}
+
+function renderGroupedLabs(labs) {
+  const el = $("resourcesList");
+  if (!labs.length) {
+    el.innerHTML = `
+      <div class="empty-state">
+        <strong>No matching labs</strong>
+        <span>Try another time window between 09:00 and 18:00.</span>
+      </div>`;
+    return;
+  }
+  el.innerHTML = labs.map((lab) => {
+    const availClass = lab.labBlocked || lab.availableSeats === 0 ? "err" : "ok";
+    const availText = lab.labBlocked
+      ? `Lab ${formatType(lab.labBlockingStatus)}`
+      : `${lab.availableSeats} / ${lab.totalSeats} seats free`;
+    return `
+      <article class="resource-row">
+        <div class="resource-row-top">
+          <div>
+            <div class="resource-row-title">${escapeHtml(lab.name)}</div>
+            <div class="resource-row-meta">
+              <code>${escapeHtml(lab.code)}</code>
+              <span class="badge ${availClass} tabular">${escapeHtml(availText)}</span>
+              ${lab.inchargeName ? `<span>In-Charge: ${escapeHtml(lab.inchargeName)}</span>` : ""}
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" data-open-lab="${lab.labId}">
+            Select seat
+          </button>
+        </div>
+        <div class="seat-dots" aria-label="Workstation availability">
+          ${lab.seats.map((s) => `<span class="seat-dot${s.available ? "" : " busy"}" title="${escapeHtml(s.code)} · ${s.available ? "Available" : formatType(s.blockingStatus)}">${escapeHtml(s.label)}</span>`).join("")}
+        </div>
+        ${lab.amenities?.length ? `<div class="pill-row">${lab.amenities.map((a) => `<span class="pill">${escapeHtml(a.replace(/_/g, " "))}</span>`).join("")}</div>` : ""}
+      </article>
+    `;
+  }).join("");
+
+  el.querySelectorAll("[data-open-lab]").forEach((btn) =>
+    btn.addEventListener("click", () => openLabSeatSheet(Number(btn.dataset.openLab)))
+  );
+}
+
 async function loadResources() {
   const listEl = $("resourcesList");
   renderSkeletons(listEl, 4);
-  const params = new URLSearchParams({ bookableOnly: $("filterBookable").value, size: "50" });
+  const params = new URLSearchParams({ bookableOnly: "true", excludeSeats: "true", size: "50" });
   if ($("filterType").value) params.set("type", $("filterType").value);
   if ($("filterCap").value) params.set("minCapacity", $("filterCap").value);
   const { ok, data } = await api(`/api/v1/resources?${params}`);
@@ -247,7 +384,7 @@ function renderResources(items) {
     el.innerHTML = `
       <div class="empty-state">
         <strong>No matching spaces</strong>
-        <span>Try switching scope to "Full directory" or widening your filters.</span>
+        <span>Try clearing your room type or minimum capacity filter.</span>
       </div>`;
     return;
   }
@@ -259,13 +396,16 @@ function renderResources(items) {
           <div class="resource-row-meta">
             <code>${escapeHtml(r.code)}</code>
             <span>${escapeHtml(formatType(r.resourceType))}</span>
-            <span class="tabular">${r.capacity} ${r.capacity === 1 ? "seat" : "seats"}</span>
+            <span class="tabular">${r.capacity} capacity</span>
+            ${r.seatCount != null ? `<span class="tabular">${r.seatCount} workstations</span>` : ""}
+            ${r.inchargeName ? `<span>In-Charge: ${escapeHtml(r.inchargeName)}</span>` : ""}
           </div>
         </div>
         <button type="button" class="btn btn-secondary btn-sm"
           data-open-res="${r.id}"
           data-res-code="${escapeHtml(r.code)}"
-          data-res-name="${escapeHtml(r.name)}">
+          data-res-name="${escapeHtml(r.name)}"
+          data-res-type="${escapeHtml(r.resourceType)}">
           Reserve
         </button>
       </div>
@@ -273,17 +413,68 @@ function renderResources(items) {
     </article>
   `).join("");
   el.querySelectorAll("[data-open-res]").forEach((btn) =>
-    btn.addEventListener("click", () => openBookingPanel(btn.dataset.openRes, btn.dataset.resCode, btn.dataset.resName))
+    btn.addEventListener("click", () => openBookingPanel(
+      Number(btn.dataset.openRes), btn.dataset.resCode, btn.dataset.resName, btn.dataset.resType
+    ))
   );
 }
 
-// --- Booking Sheet & Hold Timer ---
+// --- Read-Only Empty Rooms ---
+$("emptyRoomsForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  loadEmptyRooms();
+});
+
+async function loadEmptyRooms() {
+  const el = $("emptyRoomsList");
+  renderSkeletons(el, 3);
+  const startIso = new Date($("emptyStart").value).toISOString();
+  const endIso = new Date($("emptyEnd").value).toISOString();
+  const params = new URLSearchParams({ start: startIso, end: endIso });
+  const { ok, data } = await api(`/api/v1/resources/empty-rooms?${params}`);
+  if (!ok) {
+    el.innerHTML = "";
+    return showToast(data?.detail || "Could not check empty rooms", "err");
+  }
+  const rooms = data.rooms || [];
+  if (!rooms.length) {
+    el.innerHTML = `
+      <div class="empty-state">
+        <strong>No empty classrooms in this window</strong>
+        <span>All classrooms have scheduled classes or reservations during this slot.</span>
+      </div>`;
+    return;
+  }
+  el.innerHTML = rooms.map((r) => {
+    const freeUntilStr = new Date(r.freeUntil).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    return `
+      <article class="resource-row">
+        <div class="resource-row-top">
+          <div>
+            <div class="resource-row-title">${escapeHtml(r.name)}</div>
+            <div class="resource-row-meta">
+              <code>${escapeHtml(r.code)}</code>
+              <span class="tabular">${r.capacity} seats</span>
+              <span class="badge ${statusBadgeClass(r.lockStatus)}">${escapeHtml(formatType(r.lockStatus))}</span>
+            </div>
+          </div>
+          <span class="badge ok tabular">Free until ${escapeHtml(freeUntilStr)}</span>
+        </div>
+        ${r.amenities?.length ? `<div class="pill-row">${r.amenities.map((a) => `<span class="pill">${escapeHtml(a.replace(/_/g, " "))}</span>`).join("")}</div>` : ""}
+      </article>
+    `;
+  }).join("");
+}
+
+// --- Booking Sheet (Grouped Lab Seat Picker + Room Booking) ---
 function openBookingSheet() {
   $("bookingPanel").classList.remove("hidden");
   $("bookingSheetBackdrop").classList.remove("hidden");
 }
 
 function closeBookingSheet() {
+  activeSheetLabId = null;
+  selectedSeatId = null;
   $("bookingPanel").classList.add("hidden");
   $("bookingSheetBackdrop").classList.add("hidden");
 }
@@ -298,22 +489,124 @@ document.querySelectorAll("[data-duration]").forEach((chip) => {
     if (!startVal) return;
     const start = new Date(startVal);
     $("holdEnd").value = toLocalInput(new Date(start.getTime() + mins * 60000));
+    if (activeSheetLabId) refreshLabSeatGridInSheet();
   });
 });
 
+$("holdStart").addEventListener("change", () => {
+  if (activeSheetLabId) refreshLabSeatGridInSheet();
+});
+$("holdEnd").addEventListener("change", () => {
+  if (activeSheetLabId) refreshLabSeatGridInSheet();
+});
+
+async function openLabSeatSheet(labId) {
+  const lab = cachedLabsWithSeats.find((l) => l.labId === labId);
+  if (!lab) return;
+  activeSheetLabId = labId;
+  selectedSeatId = null;
+  openBookingSheet();
+
+  $("bookingPanelTitle").textContent = lab.name;
+  $("bookingPanelSub").textContent = `${lab.code}${lab.inchargeName ? ` · In-Charge: ${lab.inchargeName}` : ""}`;
+  $("holdResourceId").value = "";
+  $("preemptBox").classList.add("hidden");
+  $("seatPickerSection").classList.remove("hidden");
+  $("holdPurposeLabel").textContent = "Purpose (optional)";
+  $("holdPurpose").required = false;
+  $("bookingApprovalNote").classList.remove("hidden");
+  $("bookingApprovalNote").innerHTML = `<strong>Lab In-Charge approval required</strong><span>Confirming your hold sends it to ${escapeHtml(lab.inchargeName || "the Lab In-Charge")} for approval. Your QR pass unlocks once approved.</span>`;
+
+  $("holdStart").value = $("labWinStart").value;
+  $("holdEnd").value = $("labWinEnd").value;
+
+  renderSeatGrid(lab);
+  await loadSchedulePreview(lab.labId);
+}
+
+async function refreshLabSeatGridInSheet() {
+  if (!activeSheetLabId || !$("holdStart").value || !$("holdEnd").value) return;
+  const startIso = new Date($("holdStart").value).toISOString();
+  const endIso = new Date($("holdEnd").value).toISOString();
+  const { ok, data } = await api(`/api/v1/resources/labs-with-seats?${new URLSearchParams({ start: startIso, end: endIso })}`);
+  if (!ok) return;
+  cachedLabsWithSeats = data.labs || [];
+  const lab = cachedLabsWithSeats.find((l) => l.labId === activeSheetLabId);
+  if (lab) renderSeatGrid(lab);
+}
+
+function renderSeatGrid(lab) {
+  const grid = $("seatGrid");
+  $("seatPickerSummary").textContent = lab.labBlocked
+    ? `Whole lab ${formatType(lab.labBlockingStatus)}`
+    : `${lab.availableSeats} of ${lab.totalSeats} free`;
+
+  const stillFree = lab.seats.find((s) => s.seatId === selectedSeatId && s.available);
+  if (!stillFree) {
+    const firstFree = lab.seats.find((s) => s.available);
+    selectedSeatId = firstFree ? firstFree.seatId : null;
+  }
+  $("holdResourceId").value = selectedSeatId || "";
+  $("holdSubmitBtn").disabled = !selectedSeatId;
+
+  grid.innerHTML = lab.seats.map((s) => `
+    <button type="button"
+      class="seat-btn${s.seatId === selectedSeatId ? " selected" : ""}"
+      data-seat-id="${s.seatId}"
+      role="radio"
+      aria-checked="${s.seatId === selectedSeatId}"
+      ${s.available ? "" : "disabled"}>
+      <span>${escapeHtml(s.label)}</span>
+      <span class="seat-sub">${s.available ? "Free" : escapeHtml(formatType(s.blockingStatus))}</span>
+    </button>
+  `).join("");
+
+  grid.querySelectorAll("[data-seat-id]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedSeatId = Number(btn.dataset.seatId);
+      $("holdResourceId").value = String(selectedSeatId);
+      $("holdSubmitBtn").disabled = false;
+      grid.querySelectorAll(".seat-btn").forEach((b) => {
+        const isSel = Number(b.dataset.seatId) === selectedSeatId;
+        b.classList.toggle("selected", isSel);
+        b.setAttribute("aria-checked", String(isSel));
+      });
+    });
+  });
+}
+
 async function openBookingPanel(resourceId, code, name) {
+  activeSheetLabId = null;
+  selectedSeatId = null;
   openBookingSheet();
   $("bookingPanelTitle").textContent = name;
   $("bookingPanelSub").textContent = code;
-  $("holdResourceId").value = resourceId;
+  $("holdResourceId").value = String(resourceId);
+  $("holdSubmitBtn").disabled = false;
   $("preemptBox").classList.add("hidden");
+  $("seatPickerSection").classList.add("hidden");
 
-  const start = new Date(Date.now() + 15 * 60000);
-  const end = new Date(start.getTime() + 60 * 60000);
-  $("holdStart").value = toLocalInput(start);
-  $("holdEnd").value = toLocalInput(end);
+  const needsPurpose = ["CLUB_REP", "FACULTY", "LAB_INCHARGE"].includes(currentUser?.role);
+  $("holdPurposeLabel").textContent = needsPurpose ? "Purpose (required)" : "Purpose (optional)";
+  $("holdPurpose").required = needsPurpose;
 
-  const dateStr = toLocalInput(start).slice(0, 10);
+  const noteEl = $("bookingApprovalNote");
+  if (currentUser?.role === "ADMIN") {
+    noteEl.classList.add("hidden");
+  } else {
+    noteEl.classList.remove("hidden");
+    noteEl.innerHTML = `<strong>Admin approval required</strong><span>Confirming your hold submits it to Campus Admin. Your QR pass is issued upon approval.</span>`;
+  }
+
+  const win = defaultCampusWindow(60);
+  $("holdStart").value = toLocalInput(win.start);
+  $("holdEnd").value = toLocalInput(win.end);
+
+  await loadSchedulePreview(resourceId);
+}
+
+async function loadSchedulePreview(resourceId) {
+  const dateStr = $("holdStart").value.slice(0, 10);
   const sched = $("scheduleBox");
   sched.innerHTML = `<div class="muted">Loading schedule…</div>`;
   const { ok, data } = await api(`/api/v1/resources/${resourceId}/schedule?date=${dateStr}`);
@@ -322,7 +615,7 @@ async function openBookingPanel(resourceId, code, name) {
     return;
   }
   sched.innerHTML = `
-    <h3>Schedule · ${escapeHtml(data.date)}</h3>
+    <h3>Schedule · ${escapeHtml(data.date)} (09:00–18:00)</h3>
     ${data.blocks.length
       ? data.blocks.map((b) => `
         <div class="schedule-item">
@@ -339,9 +632,10 @@ async function openBookingPanel(resourceId, code, name) {
 $("holdForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("preemptBox").classList.add("hidden");
+  const resourceId = Number($("holdResourceId").value);
+  if (!resourceId) return showToast("Select an available seat first.", "err");
   const startIso = new Date($("holdStart").value).toISOString();
   const endIso = new Date($("holdEnd").value).toISOString();
-  const resourceId = Number($("holdResourceId").value);
   const purpose = $("holdPurpose").value.trim() || null;
 
   const { ok, data } = await api("/api/v1/bookings/holds", {
@@ -360,6 +654,7 @@ $("holdForm").addEventListener("submit", async (e) => {
   closeBookingSheet();
   showActiveHoldBanner(data);
   showToast(`Hold #${data.id} placed. Confirm before it expires.`, "ok");
+  if (currentUser?.role === "STUDENT") loadGroupedLabs();
 });
 
 function showActiveHoldBanner(booking) {
@@ -378,7 +673,7 @@ function showActiveHoldBanner(booking) {
         <span class="hold-timer">${mm}:${ss} left</span>
       </div>
       <div class="hold-banner-actions">
-        <button type="button" class="btn btn-ok btn-sm" id="bannerConfirmBtn">Confirm</button>
+        <button type="button" class="btn btn-ok btn-sm" id="bannerConfirmBtn">${currentUser?.role === "ADMIN" ? "Confirm" : "Submit for approval"}</button>
         <button type="button" class="btn btn-secondary btn-sm" id="bannerCancelBtn">Release</button>
       </div>
     `;
@@ -386,14 +681,19 @@ function showActiveHoldBanner(booking) {
       const r = await api(`/api/v1/bookings/${booking.id}/confirm`, { method: "POST" });
       if (!r.ok) return showToast(r.data?.detail || "Confirmation failed", "err");
       clearActiveHold();
-      showToast(`Reservation #${booking.id} is now ${formatType(r.data.status)}`, "ok");
+      const statusText = r.data.status === "PENDING_APPROVAL"
+        ? "Submitted for approval"
+        : `Confirmed #${booking.id}`;
+      showToast(statusText, "ok");
       if (r.data.qrPassAvailable) openQrModal(booking.id);
+      if (currentUser?.role === "STUDENT") loadGroupedLabs();
     };
     $("bannerCancelBtn").onclick = async () => {
       const r = await api(`/api/v1/bookings/${booking.id}/cancel`, { method: "POST" });
       if (!r.ok) return showToast(r.data?.detail || "Release failed", "err");
       clearActiveHold();
       showToast(`Hold #${booking.id} released`, "ok");
+      if (currentUser?.role === "STUDENT") loadGroupedLabs();
     };
     if (secs === 0) {
       clearInterval(activeHoldTimer);
@@ -456,7 +756,7 @@ async function loadMyBookings() {
     el.innerHTML = `
       <div class="empty-state">
         <strong>No reservations yet</strong>
-        <span>Open Explore to hold a room, lab, or individual seat.</span>
+        <span>${currentUser?.role === "STUDENT" ? "Open Lab Seats to reserve a workstation." : "Open Explore to hold a classroom, lab, or seminar hall."}</span>
       </div>`;
     return;
   }
@@ -466,13 +766,15 @@ async function loadMyBookings() {
         <div class="data-row-title">${escapeHtml(b.resourceName)} <code class="tabular">#${b.id}</code></div>
         <div class="data-row-meta">
           <code>${escapeHtml(b.resourceCode)}</code>
+          ${b.parentResourceCode ? `<span>in <code>${escapeHtml(b.parentResourceCode)}</code></span>` : ""}
           <span class="tabular">${fmtTimeRange(b.startTime, b.endTime)}</span>
           ${b.purpose ? `<span>${escapeHtml(b.purpose)}</span>` : ""}
         </div>
       </div>
       <div class="data-row-meta">
         <span class="badge ${statusBadgeClass(b.status)}">${escapeHtml(formatType(b.status))}</span>
-        ${b.checkedInAt ? `<span class="badge ok tabular">Checked in ${new Date(b.checkedInAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>` : ""}
+        ${b.checkedInAt ? `<span class="badge ok tabular">In ${new Date(b.checkedInAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>` : ""}
+        ${b.checkedOutAt ? `<span class="badge ok tabular">Out ${new Date(b.checkedOutAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>` : ""}
       </div>
       <div class="data-row-actions">
         ${b.qrPassAvailable ? `<button type="button" class="btn btn-primary btn-sm" data-qr="${b.id}">QR pass</button>` : ""}
@@ -527,7 +829,7 @@ $("qrDialog").addEventListener("click", (e) => {
   if (e.target === $("qrDialog")) $("qrDialog").close();
 });
 
-// --- Club Approvals (inline rejection, zero window.prompt) ---
+// --- Approvals (Lab In-Charge + Admin, inline rejection) ---
 $("refreshApprovalsBtn").addEventListener("click", loadPendingApprovals);
 async function loadPendingApprovals() {
   const el = $("approvalsList");
@@ -541,7 +843,7 @@ async function loadPendingApprovals() {
     el.innerHTML = `
       <div class="empty-state">
         <strong>Queue is clear</strong>
-        <span>No pending club booking requests need review right now.</span>
+        <span>No pending reservation requests need review right now.</span>
       </div>`;
     return;
   }
@@ -549,9 +851,11 @@ async function loadPendingApprovals() {
     <article class="data-row" data-approval-card="${p.bookingId}">
       <div class="data-row-head">
         <div>
-          <div class="data-row-title">${escapeHtml(p.purpose || "Club reservation")} <code class="tabular">#${p.bookingId}</code></div>
+          <div class="data-row-title">${escapeHtml(p.purpose || formatType(p.resourceType) + " request")} <code class="tabular">#${p.bookingId}</code></div>
           <div class="data-row-meta">
             <code>${escapeHtml(p.resourceCode)}</code>
+            ${p.parentResourceCode ? `<span>in <code>${escapeHtml(p.parentResourceCode)}</code></span>` : ""}
+            <span class="badge role-badge">${escapeHtml(formatType(p.requesterRole))}</span>
             <span>${escapeHtml(p.requesterName)} (${escapeHtml(p.requesterEmail)})</span>
             <span class="tabular">${fmtTimeRange(p.startTime, p.endTime)}</span>
           </div>
@@ -564,7 +868,7 @@ async function loadPendingApprovals() {
       <form class="inline-reject hidden" data-reject-form="${p.bookingId}">
         <label class="field">
           <span>Rejection reason</span>
-          <input name="reason" required placeholder="e.g. Exam week blackout" />
+          <input name="reason" required placeholder="e.g. Lab scheduled for internal exam" />
         </label>
         <div class="data-row-actions">
           <button type="submit" class="btn btn-danger btn-sm">Confirm rejection</button>
@@ -604,31 +908,84 @@ async function loadPendingApprovals() {
   }));
 }
 
-// --- Security Desk & Camera QR Scanner ---
-$("refreshOccupancyBtn").addEventListener("click", loadActiveOccupancy);
-async function loadActiveOccupancy() {
-  const el = $("activeOccupancyList");
-  const { ok, data } = await api("/api/v1/security/occupancy/active");
-  if (!ok) return showToast(data?.detail || "Could not load live occupancy", "err");
+// --- Security Desk: Rooms, Door Locks, Check-Out & Camera QR Scanner ---
+$("refreshOccupancyBtn").addEventListener("click", loadSecurityRooms);
+async function loadSecurityRooms() {
+  const el = $("securityRoomsList");
+  renderSkeletons(el, 3);
+  const { ok, data } = await api("/api/v1/security/rooms");
+  if (!ok) {
+    el.innerHTML = "";
+    return showToast(data?.detail || "Could not load rooms", "err");
+  }
   if (!data.length) {
-    el.innerHTML = `<div class="muted">No rooms or seats are currently occupied.</div>`;
+    el.innerHTML = `<div class="muted">No active rooms found.</div>`;
     return;
   }
-  el.innerHTML = data.map((o) => `
-    <div class="data-row">
-      <div class="data-row-head">
-        <div>
-          <div class="data-row-title">${escapeHtml(o.holderName)}</div>
-          <div class="data-row-meta">
-            <code>${escapeHtml(o.resourceCode)}</code>
-            <span>${escapeHtml(formatType(o.holderRole))}</span>
-            <span class="tabular">${fmtTimeRange(o.startTime, o.endTime)}</span>
+  el.innerHTML = data.map((room) => {
+    const isLocked = room.lockStatus === "LOCKED";
+    const nextLock = isLocked ? "UNLOCKED" : "LOCKED";
+    return `
+      <div class="data-row">
+        <div class="data-row-head">
+          <div>
+            <div class="data-row-title">${escapeHtml(room.name)} <code>${escapeHtml(room.code)}</code></div>
+            <div class="data-row-meta">
+              <span class="badge ${isLocked ? "warn" : "ok"}">${isLocked ? "Locked" : "Unlocked"}</span>
+              <span class="badge ${room.currentlyOccupied ? "role-badge" : ""}">${room.currentlyOccupied ? `${room.currentBookings.length} active` : "Vacant"}</span>
+            </div>
           </div>
+          <button type="button" class="btn btn-secondary btn-sm"
+            data-toggle-lock="${room.resourceId}"
+            data-next-lock="${nextLock}">
+            ${isLocked ? "Unlock" : "Lock"}
+          </button>
         </div>
-        <span class="badge ${o.checkedInAt ? "ok" : "warn"}">${o.checkedInAt ? "Checked in" : escapeHtml(formatType(o.status))}</span>
+        ${room.currentBookings.map((b) => `
+          <div class="data-row-meta" style="justify-content:space-between;align-items:center;">
+            <span>
+              <strong>${escapeHtml(b.holderName)}</strong>
+              ${b.resourceCode !== room.code ? ` · <code>${escapeHtml(b.resourceCode)}</code>` : ""}
+              · <span class="tabular">${fmtTimeRange(b.startTime, b.endTime)}</span>
+              ${b.checkedInAt ? ` · <span class="badge ok">Checked in</span>` : ` · <span class="badge warn">${escapeHtml(formatType(b.status))}</span>`}
+            </span>
+            ${b.status === "CONFIRMED" ? `
+              <span class="btn-group">
+                <button type="button" class="btn btn-secondary btn-sm" data-checkout="${b.bookingId}" data-lock="false">Check out</button>
+                <button type="button" class="btn btn-primary btn-sm" data-checkout="${b.bookingId}" data-lock="true">Check out &amp; lock</button>
+              </span>
+            ` : ""}
+          </div>
+        `).join("")}
       </div>
-    </div>
-  `).join("");
+    `;
+  }).join("");
+
+  el.querySelectorAll("[data-toggle-lock]").forEach((btn) => btn.addEventListener("click", async () => {
+    const r = await api(`/api/v1/security/rooms/${btn.dataset.toggleLock}/lock-status`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lockStatus: btn.dataset.nextLock }),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Could not update lock status", "err");
+    showToast(`${r.data.code} marked ${formatType(r.data.lockStatus)}`, "ok");
+    loadSecurityRooms();
+  }));
+
+  el.querySelectorAll("[data-checkout]").forEach((btn) => btn.addEventListener("click", async () => {
+    const lockRoom = btn.dataset.lock === "true";
+    const r = await api(`/api/v1/security/bookings/${btn.dataset.checkout}/check-out`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ lockRoom }),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Check-out failed", "err");
+    showToast(
+      `Checked out #${btn.dataset.checkout}${r.data.doorLocked ? ` · ${r.data.doorResourceCode} locked` : ""}`,
+      "ok"
+    );
+    loadSecurityRooms();
+  }));
 }
 
 $("roomLookupForm").addEventListener("submit", async (e) => {
@@ -639,8 +996,12 @@ $("roomLookupForm").addEventListener("submit", async (e) => {
   if (!ok) return showToast(data?.detail || `Room ${code} not found`, "err");
   $("roomOccupancyDetail").innerHTML = `
     <div class="callout">
-      <div><strong>${escapeHtml(data.name)}</strong> (<code>${escapeHtml(data.code)}</code>) — <span class="badge ${data.currentlyOccupied ? "warn" : "ok"}">${data.currentlyOccupied ? "Occupied" : "Vacant"}</span></div>
-      ${data.currentBookings.map((b) => `<div class="muted">Now: <strong>${escapeHtml(b.holderName)}</strong> (${escapeHtml(b.holderEmail)}) · <code>${escapeHtml(b.resourceCode)}</code> · ${escapeHtml(formatType(b.status))}</div>`).join("")}
+      <div>
+        <strong>${escapeHtml(data.name)}</strong> (<code>${escapeHtml(data.code)}</code>) —
+        <span class="badge ${data.currentlyOccupied ? "warn" : "ok"}">${data.currentlyOccupied ? "Occupied" : "Vacant"}</span>
+        <span class="badge ${data.lockStatus === "LOCKED" ? "warn" : "ok"}">${escapeHtml(formatType(data.lockStatus))}</span>
+      </div>
+      ${data.currentBookings.map((b) => `<div class="muted">Now: <strong>${escapeHtml(b.holderName)}</strong> · <code>${escapeHtml(b.resourceCode)}</code> · ${escapeHtml(formatType(b.status))}</div>`).join("")}
       ${data.upcomingBookings.map((b) => `<div class="muted tabular">Next: ${escapeHtml(b.holderName)} · ${fmtTimeRange(b.startTime, b.endTime)}</div>`).join("")}
     </div>
   `;
@@ -733,12 +1094,276 @@ $("verifyQrForm").addEventListener("submit", async (e) => {
       <div>${escapeHtml(data.reason)}</div>
       ${data.booking ? `<div><strong>${escapeHtml(data.booking.holderName)}</strong> · ${escapeHtml(data.booking.holderEmail)} · ${escapeHtml(formatType(data.booking.holderRole))}</div>` : ""}
       ${data.booking ? `<div>Space: <code>${escapeHtml(data.booking.resourceCode)}</code> · <span class="tabular">${fmtTimeRange(data.booking.startTime, data.booking.endTime)}</span></div>` : ""}
+      ${data.valid && data.booking?.status === "CONFIRMED" ? `
+        <div class="btn-group" style="margin-top:0.5rem;">
+          <button type="button" class="btn btn-secondary btn-sm" id="verdictCheckOutBtn">Check out</button>
+          <button type="button" class="btn btn-primary btn-sm" id="verdictCheckOutLockBtn">Check out &amp; lock door</button>
+        </div>` : ""}
     </div>
   `;
-  loadActiveOccupancy();
+  const bindCo = (id, lockRoom) => {
+    const b = $(id);
+    if (!b) return;
+    b.onclick = async () => {
+      const r = await api(`/api/v1/security/bookings/${data.booking.bookingId}/check-out`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lockRoom }),
+      });
+      if (!r.ok) return showToast(r.data?.detail || "Check-out failed", "err");
+      showToast(`Checked out #${data.booking.bookingId}${r.data.doorLocked ? ` · ${r.data.doorResourceCode} locked` : ""}`, "ok");
+      box.classList.add("hidden");
+      loadSecurityRooms();
+    };
+  };
+  bindCo("verdictCheckOutBtn", false);
+  bindCo("verdictCheckOutLockBtn", true);
+  loadSecurityRooms();
 });
 
-// --- Admin ---
+// --- Admin Console ---
+function currentAdminTab() {
+  const active = document.querySelector("[data-admin-tab].active");
+  return active ? active.dataset.adminTab : "users";
+}
+
+document.querySelectorAll("[data-admin-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const tab = btn.dataset.adminTab;
+    document.querySelectorAll("[data-admin-tab]").forEach((b) => b.classList.toggle("active", b === btn));
+    document.querySelectorAll(".admin-panel").forEach((p) => p.classList.toggle("hidden", p.id !== `admin-tab-${tab}`));
+    loadAdminTab(tab);
+  });
+});
+
+function loadAdminTab(tab) {
+  if (tab === "users") loadAdminUsers();
+  if (tab === "rooms") loadAdminRooms();
+  if (tab === "maintenance") loadAdminMaintenanceRooms();
+  if (tab === "audit") loadAuditEvents(true);
+}
+
+// Admin: Users
+$("refreshAdminUsersBtn").addEventListener("click", loadAdminUsers);
+async function loadAdminUsers() {
+  const el = $("adminUsersList");
+  renderSkeletons(el, 3);
+  const { ok, data } = await api("/api/v1/admin/users?size=100");
+  if (!ok) {
+    el.innerHTML = "";
+    return showToast(data?.detail || "Could not load users", "err");
+  }
+  cachedAdminUsers = data.items || [];
+  const roles = ["STUDENT", "CLUB_REP", "FACULTY", "LAB_INCHARGE", "SECURITY", "ADMIN"];
+  el.innerHTML = cachedAdminUsers.map((u) => `
+    <div class="data-row">
+      <div class="data-row-head">
+        <div>
+          <div class="data-row-title">${escapeHtml(u.fullName)} ${u.active ? "" : `<span class="badge err">Inactive</span>`}</div>
+          <div class="data-row-meta">
+            <code>${escapeHtml(u.email)}</code>
+            ${u.department ? `<span>${escapeHtml(u.department)}</span>` : ""}
+          </div>
+        </div>
+        <div class="btn-group">
+          <select class="inline-select" data-user-role="${u.id}" aria-label="Role for ${escapeHtml(u.email)}">
+            ${roles.map((r) => `<option value="${r}"${r === u.role ? " selected" : ""}>${escapeHtml(formatType(r))}</option>`).join("")}
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" data-user-active="${u.id}" data-next-active="${!u.active}">
+            ${u.active ? "Deactivate" : "Activate"}
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  el.querySelectorAll("[data-user-role]").forEach((sel) => sel.addEventListener("change", async () => {
+    const r = await api(`/api/v1/admin/users/${sel.dataset.userRole}/role`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: sel.value }),
+    });
+    if (!r.ok) {
+      showToast(r.data?.detail || "Role update failed", "err");
+      loadAdminUsers();
+      return;
+    }
+    showToast(`Updated role to ${formatType(r.data.role)}`, "ok");
+    loadAdminUsers();
+  }));
+
+  el.querySelectorAll("[data-user-active]").forEach((btn) => btn.addEventListener("click", async () => {
+    const active = btn.dataset.nextActive === "true";
+    const r = await api(`/api/v1/admin/users/${btn.dataset.userActive}/active`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active }),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Status update failed", "err");
+    showToast(`User ${active ? "activated" : "deactivated"}`, "ok");
+    loadAdminUsers();
+  }));
+}
+
+$("adminCreateUserForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { ok, data } = await api("/api/v1/admin/users", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      fullName: $("adminUserName").value.trim(),
+      email: $("adminUserEmail").value.trim(),
+      role: $("adminUserRole").value,
+      department: $("adminUserDept").value.trim() || null,
+      password: $("adminUserPassword").value,
+    }),
+  });
+  if (!ok) return showToast(data?.detail || "Could not create user", "err");
+  showToast(`Created ${formatType(data.role)} account ${data.email}`, "ok");
+  $("adminUserName").value = "";
+  $("adminUserEmail").value = "";
+  loadAdminUsers();
+});
+
+// Admin: Rooms & Labs
+$("adminRoomType").addEventListener("change", () => {
+  $("adminLabExtras").classList.toggle("hidden", $("adminRoomType").value !== "LAB");
+});
+
+$("refreshAdminRoomsBtn").addEventListener("click", loadAdminRooms);
+async function loadAdminRooms() {
+  const el = $("adminRoomsList");
+  renderSkeletons(el, 3);
+  if (!cachedAdminUsers.length) {
+    const uRes = await api("/api/v1/admin/users?size=100");
+    if (uRes.ok) cachedAdminUsers = uRes.data.items || [];
+  }
+  const incharges = cachedAdminUsers.filter((u) => u.active && u.role === "LAB_INCHARGE");
+  $("adminRoomIncharge").innerHTML = `<option value="">Unassigned</option>`
+    + incharges.map((u) => `<option value="${u.id}">${escapeHtml(u.fullName)} (${escapeHtml(u.email)})</option>`).join("");
+
+  const { ok, data } = await api("/api/v1/admin/resources");
+  if (!ok) {
+    el.innerHTML = "";
+    return showToast(data?.detail || "Could not load rooms", "err");
+  }
+  cachedAdminRooms = data || [];
+  el.innerHTML = cachedAdminRooms.map((r) => `
+    <div class="data-row">
+      <div class="data-row-head">
+        <div>
+          <div class="data-row-title">${escapeHtml(r.name)} <code>${escapeHtml(r.code)}</code> ${r.active ? "" : `<span class="badge err">Inactive</span>`}</div>
+          <div class="data-row-meta">
+            <span>${escapeHtml(formatType(r.resourceType))}</span>
+            <span class="tabular">Cap ${r.capacity}</span>
+            ${r.seatCount != null ? `<span class="tabular">${r.seatCount} seats</span>` : ""}
+            <span class="badge ${r.lockStatus === "LOCKED" ? "warn" : "ok"}">${escapeHtml(formatType(r.lockStatus))}</span>
+          </div>
+        </div>
+        <div class="btn-group">
+          ${r.resourceType === "LAB" ? `
+            <select class="inline-select" data-lab-incharge="${r.id}" aria-label="In-Charge for ${escapeHtml(r.code)}">
+              <option value="">No In-Charge</option>
+              ${incharges.map((u) => `<option value="${u.id}"${u.id === r.inchargeUserId ? " selected" : ""}>${escapeHtml(u.fullName)}</option>`).join("")}
+            </select>
+          ` : ""}
+          <button type="button" class="btn btn-secondary btn-sm" data-room-active="${r.id}" data-next-active="${!r.active}">
+            ${r.active ? "Deactivate" : "Activate"}
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+
+  el.querySelectorAll("[data-lab-incharge]").forEach((sel) => sel.addEventListener("change", async () => {
+    const payload = sel.value ? { inchargeUserId: Number(sel.value) } : { clearIncharge: true };
+    const r = await api(`/api/v1/admin/resources/${sel.dataset.labIncharge}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Could not assign Lab In-Charge", "err");
+    showToast(`Updated in-charge for ${r.data.code}`, "ok");
+  }));
+
+  el.querySelectorAll("[data-room-active]").forEach((btn) => btn.addEventListener("click", async () => {
+    const active = btn.dataset.nextActive === "true";
+    const r = await api(`/api/v1/admin/resources/${btn.dataset.roomActive}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active }),
+    });
+    if (!r.ok) return showToast(r.data?.detail || "Could not update room status", "err");
+    showToast(`${r.data.code} ${active ? "activated" : "deactivated"}`, "ok");
+    loadAdminRooms();
+  }));
+}
+
+$("adminCreateRoomForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const type = $("adminRoomType").value;
+  const amenities = $("adminRoomAmenities").value
+    .split(",").map((s) => s.trim()).filter(Boolean);
+  const body = {
+    code: $("adminRoomCode").value.trim().toUpperCase(),
+    name: $("adminRoomName").value.trim(),
+    resourceType: type,
+    capacity: Number($("adminRoomCap").value),
+    amenities,
+  };
+  if (type === "LAB") {
+    if ($("adminRoomIncharge").value) body.inchargeUserId = Number($("adminRoomIncharge").value);
+    if ($("adminRoomSeats").value) body.initialSeatCount = Number($("adminRoomSeats").value);
+  }
+  const { ok, data } = await api("/api/v1/admin/resources", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!ok) return showToast(data?.detail || "Could not create room", "err");
+  showToast(`Created ${data.code}${data.seatCount ? ` with ${data.seatCount} seats` : ""}`, "ok");
+  $("adminRoomCode").value = "";
+  $("adminRoomName").value = "";
+  loadAdminRooms();
+});
+
+// Admin: Maintenance Blocks
+async function loadAdminMaintenanceRooms() {
+  if (!cachedAdminRooms.length) {
+    const res = await api("/api/v1/admin/resources");
+    if (res.ok) cachedAdminRooms = res.data || [];
+  }
+  const activeRooms = cachedAdminRooms.filter((r) => r.active);
+  $("adminMaintRoom").innerHTML = activeRooms
+    .map((r) => `<option value="${r.id}">${escapeHtml(r.code)} — ${escapeHtml(r.name)}</option>`)
+    .join("");
+  const win = defaultCampusWindow(120);
+  if (!$("adminMaintStart").value) {
+    $("adminMaintStart").value = toLocalInput(win.start);
+    $("adminMaintEnd").value = toLocalInput(win.end);
+  }
+}
+
+$("adminMaintForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const { ok, data } = await api("/api/v1/admin/maintenance-blocks", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      resourceId: Number($("adminMaintRoom").value),
+      startTime: new Date($("adminMaintStart").value).toISOString(),
+      endTime: new Date($("adminMaintEnd").value).toISOString(),
+      reason: $("adminMaintReason").value.trim(),
+    }),
+  });
+  const el = $("adminMaintResult");
+  el.className = `callout${ok ? "" : " callout-danger"}`;
+  el.innerHTML = ok
+    ? `<strong>Blocked</strong> Maintenance block <code>#${data.id}</code> placed on <code>${escapeHtml(data.resourceCode)}</code>.`
+    : `<strong>Could not block</strong> ${escapeHtml(data?.detail || "Check time window and existing bookings.")}`;
+});
+
+// Admin: Timetable XML
 $("timetableForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const { ok, data } = await api("/api/v1/admin/timetables/import", {
@@ -753,6 +1378,7 @@ $("timetableForm").addEventListener("submit", async (e) => {
     : `<strong>Import rejected</strong> ${escapeHtml(data?.detail || "Check XML syntax and conflicts.")}`;
 });
 
+// Admin: Audit Log
 $("refreshAuditBtn").addEventListener("click", () => loadAuditEvents(true));
 $("loadMoreAuditBtn").addEventListener("click", () => loadAuditEvents(false));
 async function loadAuditEvents(reset) {

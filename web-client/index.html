@@ -23,7 +23,7 @@
         </span>
         <div class="brand-text">
           <span class="brand-name">CampusSlot</span>
-          <span class="brand-sub">Space Booking &amp; Governance</span>
+          <span class="brand-sub">VNRVJIET · 09:00–18:00 IST</span>
         </div>
       </div>
 
@@ -50,7 +50,7 @@
     <div class="auth-card">
       <div class="auth-head">
         <h1>Reserve rooms, labs, and seats</h1>
-        <p class="muted">Sign in with your campus account to book spaces, manage approvals, or verify QR passes.</p>
+        <p class="muted">Campus hours: 09:00–18:00 IST. Sign in with your <code>@vnrvjiet.in</code> account.</p>
       </div>
 
       <div class="segmented" role="tablist" aria-label="Authentication mode">
@@ -74,8 +74,9 @@
         <p class="demo-label">Demo accounts (password: <code>Campus@123</code>)</p>
         <div class="chip-grid">
           <button type="button" class="chip" data-demo="student@vnrvjiet.in">Student</button>
-          <button type="button" class="chip" data-demo="clublead@vnrvjiet.in">Club Lead</button>
+          <button type="button" class="chip" data-demo="roboticsclub@vnrvjiet.in">Club Rep</button>
           <button type="button" class="chip" data-demo="faculty@vnrvjiet.in">Faculty</button>
+          <button type="button" class="chip" data-demo="cselabincharge@vnrvjiet.in">Lab In-Charge</button>
           <button type="button" class="chip" data-demo="security@vnrvjiet.in">Security</button>
           <button type="button" class="chip" data-demo="admin@vnrvjiet.in">Admin</button>
         </div>
@@ -92,7 +93,7 @@
         </label>
         <label class="field">
           <span>Department</span>
-          <input id="regDept" placeholder="Computer Science" />
+          <input id="regDept" placeholder="CSE" />
         </label>
         <label class="field">
           <span>Password (min. 8 characters)</span>
@@ -106,15 +107,21 @@
   <!-- Authenticated App Shell -->
   <div id="appSection" class="app-shell hidden">
     <!-- Navigation (fixed bottom bar on mobile, top rail on desktop) -->
-    <nav class="app-nav" aria-label="Primary navigation">
+    <nav id="appNav" class="app-nav" aria-label="Primary navigation">
       <div class="app-nav-inner">
-        <button type="button" class="nav-btn active" data-view="explore">
+        <button type="button" class="nav-btn active" id="navExplore" data-view="explore">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
           </svg>
-          <span>Explore</span>
+          <span id="navExploreLabel">Explore</span>
         </button>
-        <button type="button" class="nav-btn" data-view="bookings">
+        <button type="button" class="nav-btn" id="navEmpty" data-view="empty">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4" />
+          </svg>
+          <span>Empty Rooms</span>
+        </button>
+        <button type="button" class="nav-btn" id="navBookings" data-view="bookings">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" />
           </svg>
@@ -142,44 +149,49 @@
     </nav>
 
     <main class="workspace">
-      <!-- EXPLORE & BOOK -->
+      <!-- EXPLORE / LAB SEATS -->
       <section id="view-explore" class="view-panel">
         <div class="explore-layout">
           <div class="explore-main">
             <div class="section-head">
-              <h1>Find a space</h1>
-              <p class="muted">Describe what you need in plain language or filter by type and capacity.</p>
+              <h1 id="exploreTitle">Find a space</h1>
+              <p id="exploreSub" class="muted">Campus hours: 09:00–18:00 IST. Filter classrooms, labs, and seminar halls.</p>
             </div>
 
             <form id="smartSearchForm" class="search-bar" role="search">
               <label class="sr-only" for="smartQuery">Smart availability search</label>
-              <input id="smartQuery" type="search" placeholder="Lab with 30 PCs and projector next Tue 2–4 pm" />
+              <input id="smartQuery" type="search" placeholder="Lab with projector tomorrow 10 am to 12 pm" />
               <button type="submit" class="btn btn-primary">Search</button>
             </form>
             <div id="smartMeta" class="callout hidden"></div>
 
+            <!-- Student grouped-labs time window bar -->
+            <form id="studentLabWindowForm" class="filter-row hidden">
+              <label class="field">
+                <span>Start (09:00–18:00)</span>
+                <input id="labWinStart" type="datetime-local" required />
+              </label>
+              <label class="field">
+                <span>End</span>
+                <input id="labWinEnd" type="datetime-local" required />
+              </label>
+              <button type="submit" class="btn btn-secondary">Check seats</button>
+            </form>
+
+            <!-- Staff / Club Rep / Admin room filters (Classrooms, Labs, Seminar Halls only) -->
             <form id="filterForm" class="filter-row">
               <label class="field">
-                <span>Type</span>
+                <span>Room type</span>
                 <select id="filterType">
-                  <option value="">All types</option>
-                  <option value="LAB_SEAT">Lab seat</option>
-                  <option value="STUDY_ROOM">Study room</option>
-                  <option value="LAB">Whole lab</option>
+                  <option value="">All room types</option>
                   <option value="CLASSROOM">Classroom</option>
+                  <option value="LAB">Lab</option>
                   <option value="SEMINAR_HALL">Seminar hall</option>
                 </select>
               </label>
               <label class="field">
-                <span>Min seats</span>
+                <span>Min capacity</span>
                 <input id="filterCap" type="number" min="1" inputmode="numeric" placeholder="Any" />
-              </label>
-              <label class="field">
-                <span>Scope</span>
-                <select id="filterBookable">
-                  <option value="true">Bookable by me</option>
-                  <option value="false">Full directory</option>
-                </select>
               </label>
               <button type="submit" class="btn btn-secondary">Apply</button>
             </form>
@@ -204,6 +216,8 @@
             </div>
 
             <div class="sheet-body">
+              <div id="bookingApprovalNote" class="callout hidden"></div>
+
               <div class="duration-presets" aria-label="Quick duration">
                 <span class="preset-label">Duration</span>
                 <button type="button" class="chip" data-duration="60">1 hr</button>
@@ -214,7 +228,7 @@
                 <input type="hidden" id="holdResourceId" />
                 <div class="field-row">
                   <label class="field">
-                    <span>Start</span>
+                    <span>Start (09:00–18:00)</span>
                     <input id="holdStart" type="datetime-local" required />
                   </label>
                   <label class="field">
@@ -222,11 +236,21 @@
                     <input id="holdEnd" type="datetime-local" required />
                   </label>
                 </div>
+
+                <!-- Grouped Workstation Seat Picker (shown when student opens a LAB) -->
+                <div id="seatPickerSection" class="seat-picker hidden">
+                  <div class="seat-picker-head">
+                    <span>Select a workstation</span>
+                    <span id="seatPickerSummary" class="muted tabular"></span>
+                  </div>
+                  <div id="seatGrid" class="seat-grid" role="radiogroup" aria-label="Lab workstations"></div>
+                </div>
+
                 <label class="field">
-                  <span>Purpose (required for clubs)</span>
-                  <input id="holdPurpose" placeholder="e.g. Robotics workshop prep" />
+                  <span id="holdPurposeLabel">Purpose</span>
+                  <input id="holdPurpose" placeholder="e.g. DSA lab practice or workshop" />
                 </label>
-                <button type="submit" class="btn btn-primary btn-block">Hold slot for 5 minutes</button>
+                <button type="submit" id="holdSubmitBtn" class="btn btn-primary btn-block">Hold slot for 5 minutes</button>
               </form>
 
               <div id="preemptBox" class="callout callout-danger hidden"></div>
@@ -236,43 +260,67 @@
         </div>
       </section>
 
+      <!-- READ-ONLY EMPTY CLASSROOMS -->
+      <section id="view-empty" class="view-panel hidden">
+        <div class="panel-bar">
+          <div>
+            <h1>Empty classrooms</h1>
+            <p class="muted">Read-only live view of unoccupied classrooms during campus hours (09:00–18:00). Drop-in only — no reservation required.</p>
+          </div>
+        </div>
+
+        <form id="emptyRoomsForm" class="filter-row">
+          <label class="field">
+            <span>From (09:00–18:00)</span>
+            <input id="emptyStart" type="datetime-local" required />
+          </label>
+          <label class="field">
+            <span>Until</span>
+            <input id="emptyEnd" type="datetime-local" required />
+          </label>
+          <button type="submit" class="btn btn-secondary">Check empty rooms</button>
+        </form>
+
+        <div id="emptyRoomsList" class="resource-list" aria-live="polite"></div>
+      </section>
+
       <!-- MY BOOKINGS -->
       <section id="view-bookings" class="view-panel hidden">
         <div class="panel-bar">
           <div>
             <h1>My bookings</h1>
-            <p class="muted">Open your QR pass for confirmed reservations to check in at the door.</p>
+            <p class="muted">Confirmed reservations include a QR pass for door verification.</p>
           </div>
           <button id="refreshBookingsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
         <div id="myBookingsList" class="data-list"></div>
       </section>
 
-      <!-- CLUB APPROVALS -->
+      <!-- APPROVALS (Lab In-Charge for their lab seats, Admin for all requests) -->
       <section id="view-approvals" class="view-panel hidden">
         <div class="panel-bar">
           <div>
             <h1>Pending approvals</h1>
-            <p class="muted">Review club booking requests. Rejections require a clear reason.</p>
+            <p id="approvalsSub" class="muted">Review reservation requests. Rejections require a clear reason.</p>
           </div>
           <button id="refreshApprovalsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
         <div id="approvalsList" class="data-list"></div>
       </section>
 
-      <!-- SECURITY DESK & QR VERIFICATION -->
+      <!-- SECURITY DESK: QR VERIFICATION, CHECK-OUT & DOOR LOCKS -->
       <section id="view-security" class="view-panel hidden">
         <div class="panel-bar">
           <div>
             <h1>Security desk</h1>
-            <p class="muted">Verify reservation QR passes and check live room occupancy.</p>
+            <p class="muted">Verify QR passes, record check-in/check-out, and manage physical room door locks.</p>
           </div>
           <button id="refreshOccupancyBtn" type="button" class="btn btn-secondary btn-sm">Refresh live</button>
         </div>
 
         <div class="security-layout">
           <div class="surface-block">
-            <h2>Verify QR pass or code</h2>
+            <h2>Verify QR pass or manual code</h2>
 
             <div class="scanner-actions">
               <button id="startScanBtn" type="button" class="btn btn-primary">
@@ -316,7 +364,7 @@
 
               <label class="toggle-row">
                 <input id="verifyRecordCheckIn" type="checkbox" checked />
-                <span>Record check-in when valid</span>
+                <span>Record check-in &amp; unlock door when valid</span>
               </label>
 
               <button type="submit" class="btn btn-primary btn-block">Verify pass</button>
@@ -326,53 +374,203 @@
           </div>
 
           <div class="surface-block">
-            <h2>Room occupancy lookup</h2>
+            <h2>Rooms, door locks &amp; check-out</h2>
             <form id="roomLookupForm" class="search-bar compact">
               <label class="sr-only" for="lookupRoomCode">Room code</label>
-              <input id="lookupRoomCode" class="mono-input" placeholder="Room code, e.g. CSE-LAB-302" autocapitalize="characters" />
+              <input id="lookupRoomCode" class="mono-input" placeholder="Inspect room code, e.g. CSE-LAB-302" autocapitalize="characters" />
               <button type="submit" class="btn btn-secondary">Inspect</button>
             </form>
             <div id="roomOccupancyDetail" class="occupancy-detail"></div>
 
-            <h3 class="subsection-title">Currently occupied</h3>
-            <div id="activeOccupancyList" class="data-list"></div>
+            <div id="securityRoomsList" class="data-list"></div>
           </div>
         </div>
       </section>
 
-      <!-- ADMIN & AUDIT -->
+      <!-- ADMIN CONSOLE -->
       <section id="view-admin" class="view-panel hidden">
         <div class="panel-bar">
           <div>
-            <h1>Admin &amp; audit trail</h1>
-            <p class="muted">Import XSD-validated semester timetables and inspect append-only audit logs.</p>
+            <h1>Admin console</h1>
+            <p class="muted">Manage campus users, rooms &amp; lab in-charges, maintenance blocks, timetables, and audit logs.</p>
           </div>
         </div>
 
-        <div class="surface-block">
-          <h2>Import semester timetable (XML)</h2>
-          <form id="timetableForm" class="stack-form">
-            <label class="field">
-              <span>XML payload validated against <code>timetable.xsd</code></span>
-              <textarea id="timetableXml" rows="6" class="mono-input"><timetable semesterStart="2027-02-01" semesterEnd="2027-02-28" timezone="Asia/Kolkata">
-  <slot room="CLASS-101" day="MON" start="09:00" end="11:00" course="CS301" />
+        <div class="admin-tabs" role="tablist" aria-label="Admin sections">
+          <button type="button" class="chip active" role="tab" data-admin-tab="users">Users</button>
+          <button type="button" class="chip" role="tab" data-admin-tab="rooms">Rooms &amp; Labs</button>
+          <button type="button" class="chip" role="tab" data-admin-tab="maintenance">Maintenance</button>
+          <button type="button" class="chip" role="tab" data-admin-tab="timetable">Timetable XML</button>
+          <button type="button" class="chip" role="tab" data-admin-tab="audit">Audit Log</button>
+        </div>
+
+        <!-- Admin: Users -->
+        <div id="admin-tab-users" class="admin-panel">
+          <div class="surface-block">
+            <h2>Create user</h2>
+            <form id="adminCreateUserForm" class="stack-form">
+              <div class="field-row">
+                <label class="field">
+                  <span>Full name</span>
+                  <input id="adminUserName" required placeholder="Dr. Ravi Kumar" />
+                </label>
+                <label class="field">
+                  <span>Campus email</span>
+                  <input id="adminUserEmail" type="email" required placeholder="ravi@vnrvjiet.in" />
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span>Role</span>
+                  <select id="adminUserRole">
+                    <option value="STUDENT">Student</option>
+                    <option value="CLUB_REP">Club Rep</option>
+                    <option value="FACULTY">Faculty</option>
+                    <option value="LAB_INCHARGE">Lab In-Charge</option>
+                    <option value="SECURITY">Security</option>
+                    <option value="ADMIN">Admin</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Department</span>
+                  <input id="adminUserDept" placeholder="CSE" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Initial password (min. 8 chars)</span>
+                <input id="adminUserPassword" type="password" minlength="8" required value="Campus@123" />
+              </label>
+              <button type="submit" class="btn btn-primary">Create account</button>
+            </form>
+          </div>
+
+          <div class="surface-block">
+            <div class="panel-bar compact">
+              <h2>Campus accounts</h2>
+              <button id="refreshAdminUsersBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div id="adminUsersList" class="data-list"></div>
+          </div>
+        </div>
+
+        <!-- Admin: Rooms & Labs -->
+        <div id="admin-tab-rooms" class="admin-panel hidden">
+          <div class="surface-block">
+            <h2>Add room or lab</h2>
+            <form id="adminCreateRoomForm" class="stack-form">
+              <div class="field-row">
+                <label class="field">
+                  <span>Room code</span>
+                  <input id="adminRoomCode" class="mono-input" required placeholder="IT-LAB-105" />
+                </label>
+                <label class="field">
+                  <span>Name</span>
+                  <input id="adminRoomName" required placeholder="IT Networks Lab 105" />
+                </label>
+              </div>
+              <div class="field-row">
+                <label class="field">
+                  <span>Type</span>
+                  <select id="adminRoomType">
+                    <option value="CLASSROOM">Classroom</option>
+                    <option value="LAB">Lab</option>
+                    <option value="SEMINAR_HALL">Seminar hall</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Capacity</span>
+                  <input id="adminRoomCap" type="number" min="1" required value="40" />
+                </label>
+              </div>
+              <div id="adminLabExtras" class="field-row hidden">
+                <label class="field">
+                  <span>Lab In-Charge</span>
+                  <select id="adminRoomIncharge">
+                    <option value="">Unassigned</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Initial workstation seats (0–100)</span>
+                  <input id="adminRoomSeats" type="number" min="0" max="100" value="6" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Amenities (comma-separated: projector, computers, whiteboard, smart_board, air_conditioning, video_conferencing, sound_system)</span>
+                <input id="adminRoomAmenities" placeholder="projector, air_conditioning" />
+              </label>
+              <button type="submit" class="btn btn-primary">Create space</button>
+            </form>
+          </div>
+
+          <div class="surface-block">
+            <div class="panel-bar compact">
+              <h2>All rooms &amp; labs</h2>
+              <button id="refreshAdminRoomsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
+            </div>
+            <div id="adminRoomsList" class="data-list"></div>
+          </div>
+        </div>
+
+        <!-- Admin: Maintenance Blocks -->
+        <div id="admin-tab-maintenance" class="admin-panel hidden">
+          <div class="surface-block">
+            <h2>Schedule maintenance block</h2>
+            <p class="muted" style="margin-bottom:0.85rem;">Blocks a room (and all seats if a lab) from being booked during repairs or servicing.</p>
+            <form id="adminMaintForm" class="stack-form">
+              <label class="field">
+                <span>Room / Lab</span>
+                <select id="adminMaintRoom" required></select>
+              </label>
+              <div class="field-row">
+                <label class="field">
+                  <span>Start</span>
+                  <input id="adminMaintStart" type="datetime-local" required />
+                </label>
+                <label class="field">
+                  <span>End</span>
+                  <input id="adminMaintEnd" type="datetime-local" required />
+                </label>
+              </div>
+              <label class="field">
+                <span>Reason</span>
+                <input id="adminMaintReason" required placeholder="e.g. Electrical panel inspection" />
+              </label>
+              <button type="submit" class="btn btn-primary">Place maintenance block</button>
+            </form>
+            <div id="adminMaintResult" class="callout hidden" style="margin-top:0.85rem;"></div>
+          </div>
+        </div>
+
+        <!-- Admin: Timetable XML -->
+        <div id="admin-tab-timetable" class="admin-panel hidden">
+          <div class="surface-block">
+            <h2>Import semester timetable (XML)</h2>
+            <form id="timetableForm" class="stack-form">
+              <label class="field">
+                <span>XML payload validated against <code>timetable.xsd</code> (optional <code>faculty</code> attribute displays on Security desk)</span>
+                <textarea id="timetableXml" rows="6" class="mono-input"><timetable semesterStart="2027-02-01" semesterEnd="2027-02-28" timezone="Asia/Kolkata">
+  <slot room="CLASS-101" day="MON" start="09:00" end="11:00" course="CS301" faculty="Dr. Kavitha Rao" />
   <exclusion date="2027-02-15" reason="Mid-semester break" />
 </timetable></textarea>
-            </label>
-            <button type="submit" class="btn btn-primary">Validate &amp; import XML</button>
-          </form>
-          <div id="timetableResult" class="callout hidden"></div>
+              </label>
+              <button type="submit" class="btn btn-primary">Validate &amp; import XML</button>
+            </form>
+            <div id="timetableResult" class="callout hidden"></div>
+          </div>
         </div>
 
-        <div class="surface-block">
-          <div class="panel-bar compact">
-            <h2>Audit log</h2>
-            <div class="btn-group">
-              <button id="refreshAuditBtn" type="button" class="btn btn-secondary btn-sm">Reload</button>
-              <button id="loadMoreAuditBtn" type="button" class="btn btn-secondary btn-sm hidden">Load older</button>
+        <!-- Admin: Audit Log -->
+        <div id="admin-tab-audit" class="admin-panel hidden">
+          <div class="surface-block">
+            <div class="panel-bar compact">
+              <h2>Audit log</h2>
+              <div class="btn-group">
+                <button id="refreshAuditBtn" type="button" class="btn btn-secondary btn-sm">Reload</button>
+                <button id="loadMoreAuditBtn" type="button" class="btn btn-secondary btn-sm hidden">Load older</button>
+              </div>
             </div>
+            <div id="auditList" class="data-list"></div>
           </div>
-          <div id="auditList" class="data-list"></div>
         </div>
       </section>
     </main>

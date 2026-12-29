@@ -360,6 +360,116 @@ textarea {
   font-size: 0.8125rem;
   font-weight: 600;
 }
+.chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+/* Admin horizontal tab bar */
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 1rem;
+}
+
+/* Grouped Lab Workstation Seat Grid */
+.seat-picker {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.seat-picker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.seat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.seat-btn {
+  min-height: 46px;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
+}
+.seat-btn .seat-sub {
+  font-family: var(--font-sans);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--ink-secondary);
+}
+.seat-btn.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.seat-btn.selected .seat-sub { color: #d6eef0; }
+.seat-btn:disabled {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+/* Inline seat pill summary on Lab cards */
+.seat-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.seat-dot {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.15rem 0.45rem;
+  border-radius: 6px;
+  border: 1px solid var(--ok-line);
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.seat-dot.busy {
+  border-color: var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  text-decoration: line-through;
+}
+
+/* Security standalone mode (no bottom nav padding when nav hidden) */
+.app-shell.no-nav {
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom));
+}
+
+/* Compact inline selects in admin rows */
+.inline-select {
+  width: auto;
+  min-height: 40px;
+  padding: 0.35rem 0.6rem;
+  font-size: 0.8125rem;
+}
 
 /* Segmented Control */
 .segmented {

@@ -2,7 +2,7 @@
 
 A backend-focused room, lab, and lab-seat reservation system built with **Java 21, Spring Boot 3.3, PostgreSQL 16 (`btree_gist`), Flyway, and a stateless Python 3.12 FastAPI query parser**.
 
-It enforces strict RBAC across 5 roles (`STUDENT`, `CLUB_LEAD`, `FACULTY`, `SECURITY`, `ADMIN`), hierarchical concurrency (whole lab vs. individual seat), race-free idempotency, club approval workflows, faculty preemption, XXE-hardened XSD timetable imports, DB-enforced audit immutability, and HMAC-signed QR reservation passes with a Security Desk verification workflow.
+It enforces strict RBAC across 6 roles (`STUDENT`, `CLUB_REP`, `FACULTY`, `LAB_INCHARGE`, `SECURITY`, `ADMIN`), 09:00–18:00 IST operating hours, hierarchical concurrency (whole lab vs. individual seat), race-free idempotency, multi-session club accounts, lab in-charge and admin approval workflows, lab in-charge preemption, XXE-hardened XSD timetable imports, DB-enforced audit immutability, physical room lock tracking, check-out, and HMAC-signed QR reservation passes.
 
 ---
 
@@ -105,11 +105,12 @@ Open:
 
 | Role | Email | Capabilities |
 | :--- | :--- | :--- |
-| `STUDENT` | `student@vnrvjiet.in`, `student2@vnrvjiet.in` | Books `LAB_SEAT` / `STUDY_ROOM` (max 2 active, 2h max, 7d ahead), views own QR pass |
-| `CLUB_LEAD` | `clublead@vnrvjiet.in` | Books rooms with mandatory `purpose` (routes to `PENDING_APPROVAL`) |
-| `FACULTY` | `faculty@vnrvjiet.in` | Books rooms (`CONFIRMED`), approves/rejects club requests, atomically preempts student seat bookings on labs |
-| `SECURITY` | `security@vnrvjiet.in` | Views live room occupancy with full reserver identity & verifies/checks in QR passes or manual codes (read-only on bookings) |
-| `ADMIN` | `admin@vnrvjiet.in` | Resource/user management, XML timetable imports, batch cancellations, security inspection, keyset-paginated audit log |
+| `STUDENT` | `student@vnrvjiet.in`, `student2@vnrvjiet.in` | Selects a workstation inside a grouped lab (`LAB_SEAT` only, max 2 active, 2h max, 7d ahead, 09:00–18:00) → requires parent `LAB_INCHARGE` approval; views read-only Empty Classrooms |
+| `CLUB_REP` | `roboticsclub@vnrvjiet.in` | Shared single club account supporting multiple concurrent login sessions; books `CLASSROOM`, `LAB`, `SEMINAR_HALL` with mandatory `purpose` → requires `ADMIN` approval |
+| `FACULTY` | `faculty@vnrvjiet.in` | Books `CLASSROOM`, `LAB`, `SEMINAR_HALL` with mandatory `purpose` → requires `ADMIN` approval (cannot approve/reject or preempt) |
+| `LAB_INCHARGE` | `cselabincharge@vnrvjiet.in`, `ecelabincharge@vnrvjiet.in` | Approves/rejects `STUDENT` seat requests for their assigned lab, preempts student seats in their lab when needed, and books rooms (Admin-approved) |
+| `SECURITY` | `security@vnrvjiet.in` | Dedicated Security Desk only (no Explore/Bookings): verifies QR passes / manual codes, records check-in (auto-unlocks door) & check-out (releases remaining slot + optional door lock), toggles physical room lock status, inspects live occupancy |
+| `ADMIN` | `admin@vnrvjiet.in` | Full Admin Console: users, rooms/labs (with Lab In-Charge assignment & auto-seat generation), maintenance blocks, XML timetable imports (`faculty` label), all approvals, security desk, and keyset-paginated audit log |
 
 ---
 
