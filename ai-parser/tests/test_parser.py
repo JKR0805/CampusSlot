@@ -123,6 +123,14 @@ def test_explicit_month_day_rolls_over_year(client: TestClient) -> None:
     assert data["end_time"] == "2027-01-15T10:00:00+05:30"
 
 
+def test_between_and_day_of_this_month(client: TestClient) -> None:
+    data = _parse(client, "Lab with 4 free seats on 30th of this month between 2Pm and 3pm")
+    assert data["resource_type"] == "LAB"
+    assert data["min_capacity"] == 4
+    assert data["start_time"] == "2026-12-30T14:00:00+05:30"
+    assert data["end_time"] == "2026-12-30T15:00:00+05:30"
+
+
 def test_day_after_tomorrow(client: TestClient) -> None:
     data = _parse(client, "classroom day after tomorrow 15:00 to 16:00")
     assert data["resource_type"] == "CLASSROOM"

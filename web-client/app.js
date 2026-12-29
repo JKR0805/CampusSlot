@@ -17,6 +17,7 @@ let selectedSeatId = null;
 let activeScheduleBlocks = [];
 let myActiveBookings = [];
 let activeBookingsScope = "mine";
+let lastSmartSearchWindow = null;
 let cachedAdminUsers = [];
 let cachedAdminRooms = [];
 
@@ -353,26 +354,47 @@ $("smartSearchForm").addEventListener("submit", async (e) => {
   const meta = $("smartMeta");
   meta.classList.remove("hidden");
   const filterPills = [];
+  lastSmartSearchWindow = null;
   if (data.parsedFilters) {
     const f = data.parsedFilters;
     if (f.resourceType) filterPills.push(formatType(f.resourceType));
     if (f.minCapacity) filterPills.push(`${f.minCapacity}+ seats`);
     (f.amenities || []).forEach((a) => filterPills.push(a.replace(/_/g, " ")));
-    if (f.startTime && f.endTime) filterPills.push(fmtTimeRange(f.startTime, f.endTime));
+    if (f.startTime && f.endTime) {
+      filterPills.push(fmtTimeRange(f.startTime, f.endTime));
+      lastSmartSearchWindow = { start: new Date(f.startTime), end: new Date(f.endTime) };
+    }
+    // Sync visible filter inputs so user sees active filters immediately
+    if (currentUser?.role !== "STUDENT") {
+      $("filterType").value = ["CLASSROOM", "LAB", "SEMINAR_HALL"].includes(f.resourceType) ? f.resourceType : "";
+      $("filterCap").value = f.minCapacity ? String(f.minCapacity) : "";
+    }
   }
   meta.innerHTML = `
-    <strong>${data.fallbackUsed ? "AI parser unavailable - showing keyword matches" : "Matched filters"}</strong>
-    ${filterPills.length ? `<div class="pill-row">${filterPills.map((p) => `<span class="pill">${escapeHtml(p)}</span>`).join("")}</div>` : ""}
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:0.5rem;flex-wrap:wrap;">
+      <strong>${data.fallbackUsed ? "AI parser unavailable - showing keyword matches" : "Matched filters"}</strong>
+      <button type="button" class="btn btn-secondary btn-sm" id="clearSmartSearchBtn">Clear</button>
+    </div>
+    ${filterPills.length ? `<div class="pill-row">${filterPills.map((p) => `<span class="pill">${escapeHtml(p)}</span>`).join("")}</div>` : `<div class="muted">No specific filters extracted - showing available spaces.</div>`}
     ${data.warnings?.length ? `<div class="muted">${data.warnings.map(escapeHtml).join(" · ")}</div>` : ""}
   `;
+  $("clearSmartSearchBtn").addEventListener("click", () => {
+    $("smartQuery").value = "";
+    $("smartMeta").classList.add("hidden");
+    lastSmartSearchWindow = null;
+    if (currentUser?.role === "STUDENT") {
+      loadGroupedLabs();
+    } else {
+      $("filterType").value = "";
+      $("filterCap").value = "";
+      loadResources();
+    }
+  });
   if (currentUser?.role === "STUDENT") {
-    const f = data.parsedFilters;
-    if (f?.startTime && f?.endTime) {
-      const s = new Date(f.startTime);
-      const e = new Date(f.endTime);
-      $("labWinDate").value = toDateInput(s);
-      $("labWinStartTime").value = toTimeValue(s);
-      $("labWinEndTime").value = toTimeValue(e);
+    if (lastSmartSearchWindow) {
+      $("labWinDate").value = toDateInput(lastSmartSearchWindow.start);
+      $("labWinStartTime").value = toTimeValue(lastSmartSearchWindow.start);
+      $("labWinEndTime").value = toTimeValue(lastSmartSearchWindow.end);
     }
     const matchingIds = new Set((data.results || []).map((r) => r.id));
     await loadGroupedLabs(matchingIds);
@@ -384,12 +406,14 @@ $("smartSearchForm").addEventListener("submit", async (e) => {
 $("studentLabWindowForm").addEventListener("submit", (e) => {
   e.preventDefault();
   $("smartMeta").classList.add("hidden");
+  lastSmartSearchWindow = null;
   loadGroupedLabs();
 });
 
 $("filterForm").addEventListener("submit", (e) => {
   e.preventDefault();
   $("smartMeta").classList.add("hidden");
+  lastSmartSearchWindow = null;
   loadResources();
 });
 
@@ -716,7 +740,7 @@ async function openBookingPanel(resourceId, code, name, resourceType) {
     noteEl.innerHTML = `<strong>Admin approval required</strong><span>Confirming your hold submits it to Campus Admin. Your QR pass is issued upon approval.</span>`;
   }
 
-  const win = defaultCampusWindow(60);
+  const win = lastSmartSearchWindow || defaultCampusWindow(60);
   $("holdDate").value = toDateInput(win.start);
   $("holdStartTime").value = toTimeValue(win.start);
   $("holdEndTime").value = toTimeValue(win.end);

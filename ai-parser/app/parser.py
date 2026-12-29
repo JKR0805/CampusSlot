@@ -144,8 +144,8 @@ def _extract_capacity(lower: str, resource_type: ResourceType | None) -> int | N
         return 1
 
     patterns = [
-        r"\b(?:with|for|at\s+least|minimum|min|seating|holds?)\s+(\d{1,4})\s*(?:pcs?|computers?|desktops?|people|students?|persons?|seats?|attendees?|users?|capacity)?\b",
-        r"\b(\d{1,4})\s*(?:pcs?|computers?|desktops?|people|students?|persons?|seats?|attendees?)\b",
+        r"\b(?:with|for|at\s+least|minimum|min|seating|holds?)\s+(\d{1,4})\s*(?:free\s+|available\s+)?(?:pcs?|computers?|desktops?|people|students?|persons?|seats?|attendees?|users?|capacity)?\b",
+        r"\b(\d{1,4})\s*(?:free\s+|available\s+)?(?:pcs?|computers?|desktops?|people|students?|persons?|seats?|attendees?)\b",
         r"\bcapacity\s*(?:of\s*|>=?\s*|:?\s*)(\d{1,4})\b",
     ]
     for pat in patterns:
@@ -212,6 +212,20 @@ def _extract_date(lower: str, ref_date: date, warnings: list[str]) -> date | Non
             )
         return resolved
 
+    # "DDth of this month" / "DDth of next month" / "on (the) DDth"
+    m_this_month = re.search(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+this\s+month\b", lower)
+    if m_this_month:
+        return _resolve_month_day(ref_date.month, int(m_this_month.group(1)), ref_date, warnings)
+    m_next_month = re.search(r"\b(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?\s+of\s+next\s+month\b", lower)
+    if m_next_month:
+        next_m = 1 if ref_date.month == 12 else ref_date.month + 1
+        next_y = ref_date.year + 1 if ref_date.month == 12 else ref_date.year
+        try:
+            return date(next_y, next_m, int(m_next_month.group(1)))
+        except ValueError:
+            warnings.append("invalid_date")
+            return None
+
     # "DD Month" or "Month DD"
     m_dm = re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_RE})\b", lower)
     if m_dm:
@@ -219,6 +233,11 @@ def _extract_date(lower: str, ref_date: date, warnings: list[str]) -> date | Non
     m_md = re.search(rf"\b({_MONTH_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b", lower)
     if m_md:
         return _resolve_month_day(MONTHS[m_md.group(1)], int(m_md.group(2)), ref_date, warnings)
+
+    # "on (the) 30th" (ordinal day of current/next month)
+    m_ord = re.search(r"\bon\s+(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b", lower)
+    if m_ord:
+        return _resolve_month_day(ref_date.month, int(m_ord.group(1)), ref_date, warnings)
 
     # Bare weekday (next upcoming occurrence, including today)
     m_bare = re.search(rf"\b(?:on\s+)?({_WEEKDAY_RE})\b", lower)
@@ -244,9 +263,9 @@ def _resolve_month_day(month: int, day: int, ref_date: date, warnings: list[str]
 def _extract_time_range(lower: str, warnings: list[str]) -> tuple[time, time] | None:
     # Mask ISO dates (YYYY-MM-DD) so "02-10" is never mistaken for a time range
     sanitized = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", " ", lower)
-    # Pattern 1: "from 2:30 pm to 4:30 pm", "2 to 4 pm", "14:00 - 16:00"
+    # Pattern 1: "from 2:30 pm to 4:30 pm", "between 2pm and 3pm", "2 to 4 pm", "14:00 - 16:00"
     range_pat = re.compile(
-        r"\b(?:from\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|-|–|until|till)\s*"
+        r"\b(?:(?:from|between)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:to|and|-|–|until|till)\s*"
         r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b"
     )
     for match in range_pat.finditer(sanitized):
@@ -259,7 +278,7 @@ def _extract_time_range(lower: str, warnings: list[str]) -> tuple[time, time] | 
         if m1 > 59 or m2 > 59:
             continue
         # Guard against matching stray "30 to 40 people" when no colon/meridian/from keyword
-        if not mer1 and not mer2 and not m1_s and not m2_s and not match.group(0).startswith("from"):
+        if not mer1 and not mer2 and not m1_s and not m2_s and not re.match(r"^(?:from|between)\b", match.group(0)):
             # Only accept bare integer ranges if they look like plausible clock hours (<=12 or 24h <=23)
             trailing = sanitized[match.end() : match.end() + 15]
             if re.match(r"^\s*(?:pcs?|computers?|people|students?|seats?|persons?|attendees?)\b", trailing):
