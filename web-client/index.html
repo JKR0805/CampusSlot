@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#143d47" />
-  <title>CampusSlot — Campus Space Booking &amp; Verification</title>
+  <title>CampusSlot - Campus Space Booking &amp; Verification</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -23,7 +23,7 @@
         </span>
         <div class="brand-text">
           <span class="brand-name">CampusSlot</span>
-          <span class="brand-sub">VNRVJIET · 09:00–18:00 IST</span>
+          <span class="brand-sub">VNRVJIET · 9:00 AM - 6:00 PM IST</span>
         </div>
       </div>
 
@@ -50,7 +50,7 @@
     <div class="auth-card">
       <div class="auth-head">
         <h1>Reserve rooms, labs, and seats</h1>
-        <p class="muted">Campus hours: 09:00–18:00 IST. Sign in with your <code>@vnrvjiet.in</code> account.</p>
+        <p class="muted">Campus hours: 9:00 AM - 6:00 PM IST. Sign in with your <code>@vnrvjiet.in</code> account.</p>
       </div>
 
       <div class="segmented" role="tablist" aria-label="Authentication mode">
@@ -155,7 +155,7 @@
           <div class="explore-main">
             <div class="section-head">
               <h1 id="exploreTitle">Find a space</h1>
-              <p id="exploreSub" class="muted">Campus hours: 09:00–18:00 IST. Filter classrooms, labs, and seminar halls.</p>
+              <p id="exploreSub" class="muted">Campus hours: 9:00 AM - 6:00 PM IST. Filter classrooms, labs, and seminar halls.</p>
             </div>
 
             <form id="smartSearchForm" class="search-bar" role="search">
@@ -166,14 +166,18 @@
             <div id="smartMeta" class="callout hidden"></div>
 
             <!-- Student grouped-labs time window bar -->
-            <form id="studentLabWindowForm" class="filter-row hidden">
+            <form id="studentLabWindowForm" class="time-window-row hidden">
               <label class="field">
-                <span>Start (09:00–18:00)</span>
-                <input id="labWinStart" type="datetime-local" required />
+                <span>Date</span>
+                <input id="labWinDate" type="date" required />
+              </label>
+              <label class="field">
+                <span>Start (9 AM - 6 PM)</span>
+                <select id="labWinStartTime" required></select>
               </label>
               <label class="field">
                 <span>End</span>
-                <input id="labWinEnd" type="datetime-local" required />
+                <select id="labWinEndTime" required></select>
               </label>
               <button type="submit" class="btn btn-secondary">Check seats</button>
             </form>
@@ -226,14 +230,18 @@
 
               <form id="holdForm" class="stack-form">
                 <input type="hidden" id="holdResourceId" />
-                <div class="field-row">
+                <label class="field">
+                  <span>Date</span>
+                  <input id="holdDate" type="date" required />
+                </label>
+                <div class="field-row time-pair">
                   <label class="field">
-                    <span>Start (09:00–18:00)</span>
-                    <input id="holdStart" type="datetime-local" required />
+                    <span>Start (9 AM - 6 PM)</span>
+                    <select id="holdStartTime" required></select>
                   </label>
                   <label class="field">
                     <span>End</span>
-                    <input id="holdEnd" type="datetime-local" required />
+                    <select id="holdEndTime" required></select>
                   </label>
                 </div>
 
@@ -265,18 +273,22 @@
         <div class="panel-bar">
           <div>
             <h1>Empty classrooms</h1>
-            <p class="muted">Read-only live view of unoccupied classrooms during campus hours (09:00–18:00). Drop-in only — no reservation required.</p>
+            <p class="muted">Read-only live view of unoccupied classrooms during campus hours (9:00 AM - 6:00 PM). Drop-in only - no reservation required.</p>
           </div>
         </div>
 
-        <form id="emptyRoomsForm" class="filter-row">
+        <form id="emptyRoomsForm" class="time-window-row">
           <label class="field">
-            <span>From (09:00–18:00)</span>
-            <input id="emptyStart" type="datetime-local" required />
+            <span>Date</span>
+            <input id="emptyDate" type="date" required />
+          </label>
+          <label class="field">
+            <span>From (9 AM - 6 PM)</span>
+            <select id="emptyStartTime" required></select>
           </label>
           <label class="field">
             <span>Until</span>
-            <input id="emptyEnd" type="datetime-local" required />
+            <select id="emptyEndTime" required></select>
           </label>
           <button type="submit" class="btn btn-secondary">Check empty rooms</button>
         </form>
@@ -521,14 +533,18 @@
                 <span>Room / Lab</span>
                 <select id="adminMaintRoom" required></select>
               </label>
-              <div class="field-row">
+              <label class="field">
+                <span>Date</span>
+                <input id="adminMaintDate" type="date" required />
+              </label>
+              <div class="field-row time-pair">
                 <label class="field">
                   <span>Start</span>
-                  <input id="adminMaintStart" type="datetime-local" required />
+                  <select id="adminMaintStartTime" required></select>
                 </label>
                 <label class="field">
                   <span>End</span>
-                  <input id="adminMaintEnd" type="datetime-local" required />
+                  <select id="adminMaintEndTime" required></select>
                 </label>
               </div>
               <label class="field">

@@ -41,11 +41,41 @@ function statusBadgeClass(status) {
   return "warn";
 }
 
-function toLocalInput(date) {
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+function toDateInput(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
-// Compute a valid future 1-hour slot strictly inside 09:00-18:00 local time
+function toTimeValue(date) {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function format12HourHHMM(hhmm) {
+  const [hStr, mStr] = hhmm.split(":");
+  const h = Number(hStr);
+  const period = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${h12}:${mStr} ${period}`;
+}
+
+function populateTimeSelect(selectEl, startHour = 9, endHour = 18, stepMins = 15) {
+  const opts = [];
+  for (let mins = startHour * 60; mins <= endHour * 60; mins += stepMins) {
+    const h = String(Math.floor(mins / 60)).padStart(2, "0");
+    const m = String(mins % 60).padStart(2, "0");
+    const val = `${h}:${m}`;
+    opts.push(`<option value="${val}">${format12HourHHMM(val)}</option>`);
+  }
+  selectEl.innerHTML = opts.join("");
+}
+
+function combineDateTimeIso(dateStr, timeStr) {
+  return new Date(`${dateStr}T${timeStr}:00`).toISOString();
+}
+
+// Compute a valid future 1-hour slot strictly inside 9:00 AM - 6:00 PM local time
 function defaultCampusWindow(durationMins = 60) {
   const now = new Date();
   let start = new Date(now.getTime() + 15 * 60000);
@@ -67,13 +97,23 @@ function defaultCampusWindow(durationMins = 60) {
   return { start, end };
 }
 
+function fmtTime(iso) {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+}
+
 function fmtTimeRange(startIso, endIso) {
   const s = new Date(startIso);
-  const e = new Date(endIso);
-  const datePart = s.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  const tOpts = { hour: "2-digit", minute: "2-digit" };
-  return `${datePart}, ${s.toLocaleTimeString(undefined, tOpts)} – ${e.toLocaleTimeString(undefined, tOpts)}`;
+  const datePart = s.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${datePart}, ${fmtTime(startIso)} - ${fmtTime(endIso)}`;
 }
+
+// Populate all 12-hour AM/PM time selects on startup
+[
+  "labWinStartTime", "labWinEndTime",
+  "holdStartTime", "holdEndTime",
+  "emptyStartTime", "emptyEndTime",
+  "adminMaintStartTime", "adminMaintEndTime",
+].forEach((id) => populateTimeSelect($(id), 9, 18, 15));
 
 async function api(path, opts = {}, retryOn401 = true) {
   const headers = { ...(opts.headers || {}) };
@@ -130,8 +170,8 @@ function setSession(token, user) {
   $("navExploreLabel").textContent = isStudent ? "Lab Seats" : "Explore";
   $("exploreTitle").textContent = isStudent ? "Lab seats" : "Find a space";
   $("exploreSub").textContent = isStudent
-    ? "Pick a lab to choose a workstation seat. Requests require Lab In-Charge approval (09:00–18:00, max 2 hrs)."
-    : "Book classrooms, labs, and seminar halls during campus hours (09:00–18:00 IST).";
+    ? "Pick a lab to choose a workstation seat. Requests require Lab In-Charge approval (9:00 AM - 6:00 PM, max 2 hrs)."
+    : "Book classrooms, labs, and seminar halls during campus hours (9:00 AM - 6:00 PM IST).";
   $("studentLabWindowForm").classList.toggle("hidden", !isStudent);
   $("filterForm").classList.toggle("hidden", isStudent);
 
@@ -139,12 +179,14 @@ function setSession(token, user) {
     ? "Review student workstation seat requests for your assigned lab."
     : "Review pending requests from students, club reps, and faculty.";
 
-  // Seed sensible 09:00-18:00 windows
+  // Seed sensible 9:00 AM - 6:00 PM windows
   const win = defaultCampusWindow(60);
-  $("labWinStart").value = toLocalInput(win.start);
-  $("labWinEnd").value = toLocalInput(win.end);
-  $("emptyStart").value = toLocalInput(win.start);
-  $("emptyEnd").value = toLocalInput(win.end);
+  $("labWinDate").value = toDateInput(win.start);
+  $("labWinStartTime").value = toTimeValue(win.start);
+  $("labWinEndTime").value = toTimeValue(win.end);
+  $("emptyDate").value = toDateInput(win.start);
+  $("emptyStartTime").value = toTimeValue(win.start);
+  $("emptyEndTime").value = toTimeValue(win.end);
 
   if (isSecurityOnly) {
     switchView("security");
@@ -274,15 +316,18 @@ $("smartSearchForm").addEventListener("submit", async (e) => {
     if (f.startTime && f.endTime) filterPills.push(fmtTimeRange(f.startTime, f.endTime));
   }
   meta.innerHTML = `
-    <strong>${data.fallbackUsed ? "AI parser unavailable — showing keyword matches" : "Matched filters"}</strong>
+    <strong>${data.fallbackUsed ? "AI parser unavailable - showing keyword matches" : "Matched filters"}</strong>
     ${filterPills.length ? `<div class="pill-row">${filterPills.map((p) => `<span class="pill">${escapeHtml(p)}</span>`).join("")}</div>` : ""}
     ${data.warnings?.length ? `<div class="muted">${data.warnings.map(escapeHtml).join(" · ")}</div>` : ""}
   `;
   if (currentUser?.role === "STUDENT") {
     const f = data.parsedFilters;
     if (f?.startTime && f?.endTime) {
-      $("labWinStart").value = toLocalInput(new Date(f.startTime));
-      $("labWinEnd").value = toLocalInput(new Date(f.endTime));
+      const s = new Date(f.startTime);
+      const e = new Date(f.endTime);
+      $("labWinDate").value = toDateInput(s);
+      $("labWinStartTime").value = toTimeValue(s);
+      $("labWinEndTime").value = toTimeValue(e);
     }
     const matchingIds = new Set((data.results || []).map((r) => r.id));
     await loadGroupedLabs(matchingIds);
@@ -306,8 +351,8 @@ $("filterForm").addEventListener("submit", (e) => {
 async function loadGroupedLabs(filterLabIds = null) {
   const listEl = $("resourcesList");
   renderSkeletons(listEl, 2);
-  const startIso = new Date($("labWinStart").value).toISOString();
-  const endIso = new Date($("labWinEnd").value).toISOString();
+  const startIso = combineDateTimeIso($("labWinDate").value, $("labWinStartTime").value);
+  const endIso = combineDateTimeIso($("labWinDate").value, $("labWinEndTime").value);
   const params = new URLSearchParams({ start: startIso, end: endIso });
   const { ok, data } = await api(`/api/v1/resources/labs-with-seats?${params}`);
   if (!ok) {
@@ -327,7 +372,7 @@ function renderGroupedLabs(labs) {
     el.innerHTML = `
       <div class="empty-state">
         <strong>No matching labs</strong>
-        <span>Try another time window between 09:00 and 18:00.</span>
+        <span>Try another time window between 9:00 AM and 6:00 PM.</span>
       </div>`;
     return;
   }
@@ -428,8 +473,8 @@ $("emptyRoomsForm").addEventListener("submit", (e) => {
 async function loadEmptyRooms() {
   const el = $("emptyRoomsList");
   renderSkeletons(el, 3);
-  const startIso = new Date($("emptyStart").value).toISOString();
-  const endIso = new Date($("emptyEnd").value).toISOString();
+  const startIso = combineDateTimeIso($("emptyDate").value, $("emptyStartTime").value);
+  const endIso = combineDateTimeIso($("emptyDate").value, $("emptyEndTime").value);
   const params = new URLSearchParams({ start: startIso, end: endIso });
   const { ok, data } = await api(`/api/v1/resources/empty-rooms?${params}`);
   if (!ok) {
@@ -446,7 +491,7 @@ async function loadEmptyRooms() {
     return;
   }
   el.innerHTML = rooms.map((r) => {
-    const freeUntilStr = new Date(r.freeUntil).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+    const freeUntilStr = fmtTime(r.freeUntil);
     return `
       <article class="resource-row">
         <div class="resource-row-top">
@@ -485,19 +530,22 @@ $("bookingSheetBackdrop").addEventListener("click", closeBookingSheet);
 document.querySelectorAll("[data-duration]").forEach((chip) => {
   chip.addEventListener("click", () => {
     const mins = Number(chip.dataset.duration);
-    const startVal = $("holdStart").value;
-    if (!startVal) return;
-    const start = new Date(startVal);
-    $("holdEnd").value = toLocalInput(new Date(start.getTime() + mins * 60000));
+    const dateVal = $("holdDate").value;
+    const startVal = $("holdStartTime").value;
+    if (!dateVal || !startVal) return;
+    const [h, m] = startVal.split(":").map(Number);
+    const endTotal = Math.min(18 * 60, h * 60 + m + mins);
+    const eh = String(Math.floor(endTotal / 60)).padStart(2, "0");
+    const em = String(endTotal % 60).padStart(2, "0");
+    $("holdEndTime").value = `${eh}:${em}`;
     if (activeSheetLabId) refreshLabSeatGridInSheet();
   });
 });
 
-$("holdStart").addEventListener("change", () => {
-  if (activeSheetLabId) refreshLabSeatGridInSheet();
-});
-$("holdEnd").addEventListener("change", () => {
-  if (activeSheetLabId) refreshLabSeatGridInSheet();
+["holdDate", "holdStartTime", "holdEndTime"].forEach((id) => {
+  $(id).addEventListener("change", () => {
+    if (activeSheetLabId) refreshLabSeatGridInSheet();
+  });
 });
 
 async function openLabSeatSheet(labId) {
@@ -517,17 +565,19 @@ async function openLabSeatSheet(labId) {
   $("bookingApprovalNote").classList.remove("hidden");
   $("bookingApprovalNote").innerHTML = `<strong>Lab In-Charge approval required</strong><span>Confirming your hold sends it to ${escapeHtml(lab.inchargeName || "the Lab In-Charge")} for approval. Your QR pass unlocks once approved.</span>`;
 
-  $("holdStart").value = $("labWinStart").value;
-  $("holdEnd").value = $("labWinEnd").value;
+  $("holdDate").value = $("labWinDate").value;
+  $("holdStartTime").value = $("labWinStartTime").value;
+  $("holdEndTime").value = $("labWinEndTime").value;
 
   renderSeatGrid(lab);
   await loadSchedulePreview(lab.labId);
 }
 
 async function refreshLabSeatGridInSheet() {
-  if (!activeSheetLabId || !$("holdStart").value || !$("holdEnd").value) return;
-  const startIso = new Date($("holdStart").value).toISOString();
-  const endIso = new Date($("holdEnd").value).toISOString();
+  if (!activeSheetLabId || !$("holdDate").value || !$("holdStartTime").value || !$("holdEndTime").value) return;
+  const startIso = combineDateTimeIso($("holdDate").value, $("holdStartTime").value);
+  const endIso = combineDateTimeIso($("holdDate").value, $("holdEndTime").value);
+  if (new Date(endIso) <= new Date(startIso)) return;
   const { ok, data } = await api(`/api/v1/resources/labs-with-seats?${new URLSearchParams({ start: startIso, end: endIso })}`);
   if (!ok) return;
   cachedLabsWithSeats = data.labs || [];
@@ -599,14 +649,15 @@ async function openBookingPanel(resourceId, code, name) {
   }
 
   const win = defaultCampusWindow(60);
-  $("holdStart").value = toLocalInput(win.start);
-  $("holdEnd").value = toLocalInput(win.end);
+  $("holdDate").value = toDateInput(win.start);
+  $("holdStartTime").value = toTimeValue(win.start);
+  $("holdEndTime").value = toTimeValue(win.end);
 
   await loadSchedulePreview(resourceId);
 }
 
 async function loadSchedulePreview(resourceId) {
-  const dateStr = $("holdStart").value.slice(0, 10);
+  const dateStr = $("holdDate").value;
   const sched = $("scheduleBox");
   sched.innerHTML = `<div class="muted">Loading schedule…</div>`;
   const { ok, data } = await api(`/api/v1/resources/${resourceId}/schedule?date=${dateStr}`);
@@ -615,12 +666,12 @@ async function loadSchedulePreview(resourceId) {
     return;
   }
   sched.innerHTML = `
-    <h3>Schedule · ${escapeHtml(data.date)} (09:00–18:00)</h3>
+    <h3>Schedule · ${escapeHtml(data.date)} (9:00 AM - 6:00 PM)</h3>
     ${data.blocks.length
       ? data.blocks.map((b) => `
         <div class="schedule-item">
           <div>
-            <div class="tabular"><strong>${new Date(b.startTime).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })} – ${new Date(b.endTime).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</strong></div>
+            <div class="tabular"><strong>${fmtTime(b.startTime)} - ${fmtTime(b.endTime)}</strong></div>
             <div class="muted">${escapeHtml(b.resourceCode)}${b.bookedByName ? ` · ${escapeHtml(b.bookedByName)}` : ""}</div>
           </div>
           <span class="badge ${statusBadgeClass(b.status)}">${escapeHtml(formatType(b.status))}</span>
@@ -634,8 +685,8 @@ $("holdForm").addEventListener("submit", async (e) => {
   $("preemptBox").classList.add("hidden");
   const resourceId = Number($("holdResourceId").value);
   if (!resourceId) return showToast("Select an available seat first.", "err");
-  const startIso = new Date($("holdStart").value).toISOString();
-  const endIso = new Date($("holdEnd").value).toISOString();
+  const startIso = combineDateTimeIso($("holdDate").value, $("holdStartTime").value);
+  const endIso = combineDateTimeIso($("holdDate").value, $("holdEndTime").value);
   const purpose = $("holdPurpose").value.trim() || null;
 
   const { ok, data } = await api("/api/v1/bookings/holds", {
@@ -773,8 +824,8 @@ async function loadMyBookings() {
       </div>
       <div class="data-row-meta">
         <span class="badge ${statusBadgeClass(b.status)}">${escapeHtml(formatType(b.status))}</span>
-        ${b.checkedInAt ? `<span class="badge ok tabular">In ${new Date(b.checkedInAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>` : ""}
-        ${b.checkedOutAt ? `<span class="badge ok tabular">Out ${new Date(b.checkedOutAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}</span>` : ""}
+        ${b.checkedInAt ? `<span class="badge ok tabular">In ${fmtTime(b.checkedInAt)}</span>` : ""}
+        ${b.checkedOutAt ? `<span class="badge ok tabular">Out ${fmtTime(b.checkedOutAt)}</span>` : ""}
       </div>
       <div class="data-row-actions">
         ${b.qrPassAvailable ? `<button type="button" class="btn btn-primary btn-sm" data-qr="${b.id}">QR pass</button>` : ""}
@@ -800,7 +851,7 @@ async function openQrModal(bookingId) {
       <div><strong>${escapeHtml(data.resourceName)}</strong> · <code>${escapeHtml(data.resourceCode)}</code></div>
       <div>Holder: <strong>${escapeHtml(data.holderName)}</strong> (${escapeHtml(data.holderEmail)})</div>
       <div class="tabular">${fmtTimeRange(data.startTime, data.endTime)}</div>
-      ${data.checkedInAt ? `<div><span class="badge ok">Checked in at ${new Date(data.checkedInAt).toLocaleTimeString()}</span></div>` : `<div><span class="badge role-badge">Ready for door scan</span></div>`}
+      ${data.checkedInAt ? `<div><span class="badge ok">Checked in at ${fmtTime(data.checkedInAt)}</span></div>` : `<div><span class="badge role-badge">Ready for door scan</span></div>`}
     </div>
     <div class="pass-qr-frame">${data.qrSvg}</div>
     <div class="pass-code-box">
@@ -818,7 +869,7 @@ async function openQrModal(bookingId) {
       e.target.textContent = "Copied";
       setTimeout(() => { e.target.textContent = "Copy token"; }, 1800);
     } catch {
-      showToast("Copy unavailable — select the token manually", "err");
+      showToast("Copy unavailable - select the token manually", "err");
     }
   });
   $("qrDialog").showModal();
@@ -997,7 +1048,7 @@ $("roomLookupForm").addEventListener("submit", async (e) => {
   $("roomOccupancyDetail").innerHTML = `
     <div class="callout">
       <div>
-        <strong>${escapeHtml(data.name)}</strong> (<code>${escapeHtml(data.code)}</code>) —
+        <strong>${escapeHtml(data.name)}</strong> (<code>${escapeHtml(data.code)}</code>) -
         <span class="badge ${data.currentlyOccupied ? "warn" : "ok"}">${data.currentlyOccupied ? "Occupied" : "Vacant"}</span>
         <span class="badge ${data.lockStatus === "LOCKED" ? "warn" : "ok"}">${escapeHtml(formatType(data.lockStatus))}</span>
       </div>
@@ -1015,7 +1066,7 @@ $("pasteTokenBtn").addEventListener("click", async () => {
       showToast("Token pasted", "ok");
     }
   } catch {
-    showToast("Clipboard blocked — paste directly into the token field", "err");
+    showToast("Clipboard blocked - paste directly into the token field", "err");
   }
 });
 
@@ -1041,7 +1092,7 @@ async function startCameraScan() {
         if (codes.length && codes[0].rawValue) {
           $("verifyToken").value = codes[0].rawValue;
           stopCameraScan();
-          showToast("QR scanned — tap Verify pass", "ok");
+          showToast("QR scanned - tap Verify pass", "ok");
           return;
         }
       } catch { /* ignore single frame errors */ }
@@ -1335,12 +1386,13 @@ async function loadAdminMaintenanceRooms() {
   }
   const activeRooms = cachedAdminRooms.filter((r) => r.active);
   $("adminMaintRoom").innerHTML = activeRooms
-    .map((r) => `<option value="${r.id}">${escapeHtml(r.code)} — ${escapeHtml(r.name)}</option>`)
+    .map((r) => `<option value="${r.id}">${escapeHtml(r.code)} - ${escapeHtml(r.name)}</option>`)
     .join("");
   const win = defaultCampusWindow(120);
-  if (!$("adminMaintStart").value) {
-    $("adminMaintStart").value = toLocalInput(win.start);
-    $("adminMaintEnd").value = toLocalInput(win.end);
+  if (!$("adminMaintDate").value) {
+    $("adminMaintDate").value = toDateInput(win.start);
+    $("adminMaintStartTime").value = toTimeValue(win.start);
+    $("adminMaintEndTime").value = toTimeValue(win.end);
   }
 }
 
@@ -1351,8 +1403,8 @@ $("adminMaintForm").addEventListener("submit", async (e) => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       resourceId: Number($("adminMaintRoom").value),
-      startTime: new Date($("adminMaintStart").value).toISOString(),
-      endTime: new Date($("adminMaintEnd").value).toISOString(),
+      startTime: combineDateTimeIso($("adminMaintDate").value, $("adminMaintStartTime").value),
+      endTime: combineDateTimeIso($("adminMaintDate").value, $("adminMaintEndTime").value),
       reason: $("adminMaintReason").value.trim(),
     }),
   });
