@@ -942,7 +942,7 @@ async function loadSecurityRooms() {
           </button>
         </div>
         ${room.currentBookings.map((b) => `
-          <div class="data-row-meta" style="justify-content:space-between;align-items:center;">
+          <div class="occupant-line">
             <span>
               <strong>${escapeHtml(b.holderName)}</strong>
               ${b.resourceCode !== room.code ? ` · <code>${escapeHtml(b.resourceCode)}</code>` : ""}

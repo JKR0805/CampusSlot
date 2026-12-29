@@ -25,3 +25,8 @@ Thumbs.db
 .idea/
 .vscode/
 *.iml
+
+# Playwright UI audit / E2E
+e2e/node_modules/
+e2e/screenshots/
+e2e/test-results/
