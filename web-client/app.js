@@ -977,11 +977,21 @@ async function loadMyBookings() {
         ${b.checkedOutAt ? `<span class="badge ok tabular">Out ${fmtTime(b.checkedOutAt)}</span>` : ""}
       </div>
       <div class="data-row-actions">
+        ${b.status === "HELD" && (!b.holdExpiresAt || new Date(b.holdExpiresAt).getTime() > Date.now()) ? `<button type="button" class="btn btn-ok btn-sm" data-confirm-hold="${b.id}">${currentUser?.role === "ADMIN" ? "Confirm" : "Submit for approval"}</button>` : ""}
         ${b.qrPassAvailable ? `<button type="button" class="btn btn-primary btn-sm" data-qr="${b.id}">QR pass</button>` : ""}
         ${["HELD", "PENDING_APPROVAL", "CONFIRMED"].includes(b.status) ? `<button type="button" class="btn btn-secondary btn-sm" data-cancel="${b.id}">Cancel</button>` : ""}
       </div>
     </article>
   `).join("");
+  el.querySelectorAll("[data-confirm-hold]").forEach((btn) => btn.addEventListener("click", async () => {
+    const r = await api(`/api/v1/bookings/${btn.dataset.confirmHold}/confirm`, { method: "POST" });
+    if (!r.ok) return showToast(r.data?.detail || "Confirmation failed", "err");
+    if (activeHold && String(activeHold.id) === String(btn.dataset.confirmHold)) clearActiveHold();
+    showToast(r.data.status === "PENDING_APPROVAL" ? "Submitted for approval" : `Confirmed #${btn.dataset.confirmHold}`, "ok");
+    if (r.data.qrPassAvailable) openQrModal(btn.dataset.confirmHold);
+    await refreshMyActiveBookings();
+    loadMyBookings();
+  }));
   el.querySelectorAll("[data-qr]").forEach((btn) => btn.addEventListener("click", () => openQrModal(btn.dataset.qr)));
   el.querySelectorAll("[data-cancel]").forEach((btn) => btn.addEventListener("click", async () => {
     const r = await api(`/api/v1/bookings/${btn.dataset.cancel}/cancel`, { method: "POST" });
