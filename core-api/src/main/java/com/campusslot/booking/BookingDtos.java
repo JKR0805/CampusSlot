@@ -142,4 +142,56 @@ public final class BookingDtos {
             BookingResponse booking,
             List<Long> preemptedBookingIds
     ) {}
+
+    public record ManagedBookingResponse(
+            Long id,
+            Long resourceId,
+            String resourceCode,
+            String resourceName,
+            ResourceType resourceType,
+            Long parentResourceId,
+            String parentResourceCode,
+            Long userId,
+            String holderName,
+            String holderEmail,
+            Role holderRole,
+            Instant startTime,
+            Instant endTime,
+            BookingStatus status,
+            Instant holdExpiresAt,
+            String purpose,
+            Instant checkedInAt,
+            Instant checkedOutAt,
+            Instant createdAt
+    ) {
+        public static ManagedBookingResponse from(Booking b) {
+            var r = b.getResource();
+            var p = r.getParent();
+            var u = b.getUser();
+            String holder = (b.getOrganizerLabel() != null && !b.getOrganizerLabel().isBlank())
+                    ? b.getOrganizerLabel()
+                    : u.getFullName();
+            return new ManagedBookingResponse(
+                    b.getId(),
+                    r.getId(),
+                    r.getCode(),
+                    r.getName(),
+                    r.getResourceType(),
+                    r.getParentId(),
+                    p != null ? p.getCode() : null,
+                    u.getId(),
+                    holder,
+                    u.getEmail(),
+                    u.getRole(),
+                    b.getStartTime(),
+                    b.getEndTime(),
+                    b.getStatus(),
+                    b.getHoldExpiresAt(),
+                    b.getPurpose(),
+                    b.getCheckedInAt(),
+                    b.getCheckedOutAt(),
+                    b.getCreatedAt()
+            );
+        }
+    }
 }

@@ -16,6 +16,7 @@ let activeSheetResourceType = null;
 let selectedSeatId = null;
 let activeScheduleBlocks = [];
 let myActiveBookings = [];
+let activeBookingsScope = "mine";
 let cachedAdminUsers = [];
 let cachedAdminRooms = [];
 
@@ -183,6 +184,25 @@ function setSession(token, user) {
     ? "Review whole-lab and workstation seat requests for your assigned lab."
     : "Review pending requests from students, club reps, and faculty. You can also override lab in-charge decisions below.";
   $("adminOverrideSection").classList.toggle("hidden", !isAdmin);
+
+  // Configure Bookings tab scope for LAB_INCHARGE / ADMIN vs regular users
+  const hasManagedBookings = user.role === "LAB_INCHARGE" || user.role === "ADMIN";
+  $("bookingsScopeTabs").classList.toggle("hidden", !hasManagedBookings);
+  if (hasManagedBookings) {
+    activeBookingsScope = "managed";
+    $("bookingsManagedTab").textContent = user.role === "LAB_INCHARGE" ? "My lab's bookings" : "All campus bookings";
+    $("bookingsTitle").textContent = user.role === "LAB_INCHARGE" ? "Lab & personal bookings" : "Campus & personal bookings";
+    $("bookingsSub").textContent = user.role === "LAB_INCHARGE"
+      ? "View all current and upcoming bookings in your assigned lab, or switch to your own."
+      : "View all active and upcoming bookings across campus, or switch to your own.";
+    document.querySelectorAll("[data-bookings-scope]").forEach((b) =>
+      b.classList.toggle("active", b.dataset.bookingsScope === "managed")
+    );
+  } else {
+    activeBookingsScope = "mine";
+    $("bookingsTitle").textContent = "My bookings";
+    $("bookingsSub").textContent = "Confirmed reservations include a QR pass for door verification.";
+  }
 
   // Seed sensible 9:00 AM - 6:00 PM windows
   const win = defaultCampusWindow(60);
@@ -911,9 +931,20 @@ function renderPreemptBox(resourceId, startTime, endTime, purpose, ids) {
   };
 }
 
-// --- My Bookings & QR Pass ---
+// --- Bookings (My Bookings + Managed Lab/Campus Bookings) ---
+document.querySelectorAll("[data-bookings-scope]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    activeBookingsScope = btn.dataset.bookingsScope;
+    document.querySelectorAll("[data-bookings-scope]").forEach((b) => b.classList.toggle("active", b === btn));
+    loadMyBookings();
+  });
+});
+
 $("refreshBookingsBtn").addEventListener("click", loadMyBookings);
 async function loadMyBookings() {
+  if (activeBookingsScope === "managed" && ["LAB_INCHARGE", "ADMIN"].includes(currentUser?.role)) {
+    return loadManagedBookings();
+  }
   const el = $("myBookingsList");
   renderSkeletons(el, 3);
   const { ok, data } = await api("/api/v1/bookings/me?size=50");
@@ -957,7 +988,68 @@ async function loadMyBookings() {
     if (!r.ok) return showToast(r.data?.detail || "Cancel failed", "err");
     if (activeHold && String(activeHold.id) === String(btn.dataset.cancel)) clearActiveHold();
     showToast("Reservation cancelled", "ok");
+    await refreshMyActiveBookings();
     loadMyBookings();
+  }));
+}
+
+async function loadManagedBookings() {
+  const el = $("myBookingsList");
+  renderSkeletons(el, 3);
+  const { ok, data } = await api("/api/v1/bookings/managed?size=50");
+  if (!ok) {
+    el.innerHTML = "";
+    return showToast(data?.detail || "Could not load current bookings", "err");
+  }
+  if (!data.items?.length) {
+    el.innerHTML = `
+      <div class="empty-state">
+        <strong>No active or upcoming bookings</strong>
+        <span>${currentUser?.role === "LAB_INCHARGE" ? "Your assigned lab has no active bookings right now." : "No active campus bookings right now."}</span>
+      </div>`;
+    return;
+  }
+  const isAdmin = currentUser?.role === "ADMIN";
+  el.innerHTML = data.items.map((b) => {
+    const canApprove = b.status === "PENDING_APPROVAL" && (isAdmin || b.userId !== currentUser?.id);
+    const canCancel = isAdmin && ["HELD", "PENDING_APPROVAL", "CONFIRMED", "ACADEMIC_BLOCK", "MAINTENANCE_BLOCK"].includes(b.status);
+    return `
+      <article class="data-row wide-split">
+        <div>
+          <div class="data-row-title">${escapeHtml(b.resourceName)} <code class="tabular">#${b.id}</code></div>
+          <div class="data-row-meta">
+            <code>${escapeHtml(b.resourceCode)}</code>
+            ${b.parentResourceCode ? `<span>in <code>${escapeHtml(b.parentResourceCode)}</code></span>` : ""}
+            <span class="badge role-badge">${escapeHtml(formatType(b.holderRole))}</span>
+            <span><strong>${escapeHtml(b.holderName)}</strong> (${escapeHtml(b.holderEmail)})</span>
+            <span class="tabular">${fmtTimeRange(b.startTime, b.endTime)}</span>
+            ${b.purpose ? `<span>${escapeHtml(b.purpose)}</span>` : ""}
+          </div>
+        </div>
+        <div class="data-row-meta">
+          <span class="badge ${statusBadgeClass(b.status)}">${escapeHtml(formatType(b.status))}</span>
+          ${b.checkedInAt ? `<span class="badge ok tabular">In ${fmtTime(b.checkedInAt)}</span>` : ""}
+          ${b.checkedOutAt ? `<span class="badge ok tabular">Out ${fmtTime(b.checkedOutAt)}</span>` : ""}
+        </div>
+        <div class="data-row-actions">
+          ${canApprove ? `<button type="button" class="btn btn-ok btn-sm" data-managed-approve="${b.id}">Approve</button>` : ""}
+          ${canCancel ? `<button type="button" class="btn btn-secondary btn-sm" data-managed-cancel="${b.id}">Cancel</button>` : ""}
+        </div>
+      </article>
+    `;
+  }).join("");
+
+  el.querySelectorAll("[data-managed-approve]").forEach((btn) => btn.addEventListener("click", async () => {
+    const r = await api(`/api/v1/approvals/${btn.dataset.managedApprove}/approve`, { method: "POST" });
+    if (!r.ok) return showToast(r.data?.detail || "Approval failed", "err");
+    showToast(`Booking #${btn.dataset.managedApprove} approved`, "ok");
+    loadManagedBookings();
+  }));
+  el.querySelectorAll("[data-managed-cancel]").forEach((btn) => btn.addEventListener("click", async () => {
+    const r = await api(`/api/v1/bookings/${btn.dataset.managedCancel}/cancel`, { method: "POST" });
+    if (!r.ok) return showToast(r.data?.detail || "Cancel failed", "err");
+    showToast(`Booking #${btn.dataset.managedCancel} cancelled`, "ok");
+    loadManagedBookings();
   }));
 }
 

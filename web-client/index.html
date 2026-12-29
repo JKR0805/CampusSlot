@@ -297,15 +297,21 @@
         <div id="emptyRoomsList" class="resource-list" aria-live="polite"></div>
       </section>
 
-      <!-- MY BOOKINGS -->
+      <!-- BOOKINGS (Personal + Lab/Campus Scope for Lab In-Charge & Admin) -->
       <section id="view-bookings" class="view-panel hidden">
-        <div class="panel-bar">
+        <div class="panel-bar compact-mobile">
           <div>
-            <h1>My bookings</h1>
-            <p class="muted">Confirmed reservations include a QR pass for door verification.</p>
+            <h1 id="bookingsTitle">My bookings</h1>
+            <p id="bookingsSub" class="muted">Confirmed reservations include a QR pass for door verification.</p>
           </div>
           <button id="refreshBookingsBtn" type="button" class="btn btn-secondary btn-sm">Refresh</button>
         </div>
+
+        <div id="bookingsScopeTabs" class="segmented hidden" role="tablist" aria-label="Booking scope" style="max-width:420px;">
+          <button type="button" class="seg-btn active" role="tab" data-bookings-scope="managed" id="bookingsManagedTab">Campus bookings</button>
+          <button type="button" class="seg-btn" role="tab" data-bookings-scope="mine">My bookings</button>
+        </div>
+
         <div id="myBookingsList" class="data-list"></div>
       </section>
 

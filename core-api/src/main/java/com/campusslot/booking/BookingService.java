@@ -492,6 +492,71 @@ public class BookingService {
         return new ResourceDtos.PagedResponse<>(items, safePage, safeSize, total, totalPages);
     }
 
+    @Transactional(readOnly = true)
+    public ResourceDtos.PagedResponse<BookingDtos.ManagedBookingResponse> getManagedBookings(
+            AuthenticatedUser caller,
+            BookingStatus status,
+            boolean includePast,
+            int page,
+            int size
+    ) {
+        if (caller.role() != Role.LAB_INCHARGE && caller.role() != Role.ADMIN) {
+            throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Only LAB_INCHARGE or ADMIN can view managed bookings");
+        }
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
+        Instant now = clock.instant();
+
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        Map<String, Object> params = new LinkedHashMap<>();
+
+        if (caller.role() == Role.LAB_INCHARGE) {
+            where.append("""
+                     AND (
+                        (r.resourceType = com.campusslot.resource.ResourceType.LAB AND r.inchargeUserId = :inchargeId)
+                        OR (r.resourceType = com.campusslot.resource.ResourceType.LAB_SEAT AND p.inchargeUserId = :inchargeId)
+                     )""");
+            params.put("inchargeId", caller.id());
+        }
+        if (status != null) {
+            where.append(" AND b.status = :status");
+            params.put("status", status);
+        } else if (!includePast) {
+            where.append("""
+                     AND b.status IN (
+                        com.campusslot.booking.BookingStatus.HELD,
+                        com.campusslot.booking.BookingStatus.PENDING_APPROVAL,
+                        com.campusslot.booking.BookingStatus.CONFIRMED,
+                        com.campusslot.booking.BookingStatus.ACADEMIC_BLOCK,
+                        com.campusslot.booking.BookingStatus.MAINTENANCE_BLOCK
+                     )""");
+        }
+        if (!includePast) {
+            where.append(" AND b.endTime > :now AND (b.status <> com.campusslot.booking.BookingStatus.HELD OR b.holdExpiresAt > :now)");
+            params.put("now", now);
+        }
+
+        TypedQuery<Long> countQuery = entityManager.createQuery(
+                "SELECT COUNT(b) FROM Booking b JOIN b.resource r LEFT JOIN r.parent p" + where, Long.class);
+        params.forEach(countQuery::setParameter);
+        long total = countQuery.getSingleResult();
+
+        TypedQuery<Booking> dataQuery = entityManager.createQuery(
+                "SELECT b FROM Booking b JOIN FETCH b.resource r LEFT JOIN FETCH r.parent p JOIN FETCH b.user u"
+                        + where + " ORDER BY b.startTime ASC, b.id ASC",
+                Booking.class
+        );
+        params.forEach(dataQuery::setParameter);
+        dataQuery.setFirstResult(safePage * safeSize);
+        dataQuery.setMaxResults(safeSize);
+
+        List<BookingDtos.ManagedBookingResponse> items = dataQuery.getResultList().stream()
+                .map(BookingDtos.ManagedBookingResponse::from)
+                .toList();
+        int totalPages = total == 0 ? 0 : (int) Math.ceil((double) total / safeSize);
+        return new ResourceDtos.PagedResponse<>(items, safePage, safeSize, total, totalPages);
+    }
+
     public List<Long> expireStaleHoldsInScope(List<Long> scopeIds, Instant start, Instant end, Instant now) {
         if (scopeIds.isEmpty()) {
             return List.of();

@@ -98,4 +98,16 @@ public class BookingController {
     ) {
         return bookingService.getMyBookings(caller, status, from, to, page, size);
     }
+
+    @GetMapping("/managed")
+    @PreAuthorize("hasAnyRole('LAB_INCHARGE', 'ADMIN')")
+    public ResourceDtos.PagedResponse<BookingDtos.ManagedBookingResponse> managedBookings(
+            @AuthenticationPrincipal AuthenticatedUser caller,
+            @RequestParam(required = false) BookingStatus status,
+            @RequestParam(defaultValue = "false") boolean includePast,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
+    ) {
+        return bookingService.getManagedBookings(caller, status, includePast, page, size);
+    }
 }

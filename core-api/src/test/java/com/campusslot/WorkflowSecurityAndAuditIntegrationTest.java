@@ -554,6 +554,23 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.bookingId == " + clubBookingId + ")]").exists())
                 .andExpect(jsonPath("$[?(@.bookingId == " + facBookingId + ")]").exists());
+
+        // 5. GET /api/v1/bookings/managed shows CSE Lab In-Charge their lab's current bookings, ADMIN sees all, FACULTY gets 403
+        mockMvc.perform(get("/api/v1/bookings/managed")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/bookings/managed")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + clubBookingId + ")].holderEmail").value(org.hamcrest.Matchers.contains("roboticsclub@vnrvjiet.in")));
+        mockMvc.perform(get("/api/v1/bookings/managed")
+                        .header("Authorization", "Bearer " + eceIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + clubBookingId + ")]").doesNotExist());
+        mockMvc.perform(get("/api/v1/bookings/managed")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[?(@.id == " + clubBookingId + ")]").exists());
     }
 
     private Long createResource(String adminToken, Map<String, Object> body) throws Exception {
