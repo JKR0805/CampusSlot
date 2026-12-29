@@ -15,7 +15,7 @@ It enforces strict RBAC across 6 roles (`STUDENT`, `CLUB_REP`, `FACULTY`, `LAB_I
 | **`postgres`** | PostgreSQL 16 (`btree_gist`) | GiST temporal exclusion constraints, composite FK ensuring `LAB_SEAT` parents are `LAB`s, immutability triggers on `audit_events`, split roles (`campus_migrator` vs least-privilege `campus_app`) |
 | **`web-client`** | HTML, CSS, vanilla JS, `nginx:1.27-alpine` | Same-origin reverse proxy to `core-api` (`/api/`, `/swagger-ui/`); in-memory JWT access tokens + `HttpOnly; SameSite=Strict` rotating refresh cookie |
 
-See [docs/PLAN.md](docs/PLAN.md) for the full design specification.
+See [docs/PLAN.md](docs/PLAN.md) for the full design specification and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the production deployment, HTTPS, backup, and operations guide.
 
 ---
 
