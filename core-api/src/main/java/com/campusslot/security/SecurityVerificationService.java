@@ -9,9 +9,11 @@ import com.campusslot.booking.BookingStatus;
 import com.campusslot.common.ApiErrorException;
 import com.campusslot.common.CampusSlotProperties;
 import com.campusslot.common.ErrorCode;
+import com.campusslot.resource.LockStatus;
 import com.campusslot.resource.Resource;
 import com.campusslot.resource.ResourceRepository;
 import com.campusslot.resource.ResourceType;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -74,11 +76,15 @@ public class SecurityVerificationService {
             Instant startTime,
             Instant endTime,
             Instant checkedInAt,
-            Long checkedInBy
+            Long checkedInBy,
+            Instant checkedOutAt
     ) {
         static OccupantBookingSummary from(Booking b) {
             var r = b.getResource();
             var u = b.getUser();
+            String displayName = (b.getOrganizerLabel() != null && !b.getOrganizerLabel().isBlank())
+                    ? b.getOrganizerLabel()
+                    : u.getFullName();
             return new OccupantBookingSummary(
                     b.getId(),
                     r.getId(),
@@ -87,7 +93,7 @@ public class SecurityVerificationService {
                     r.getResourceType(),
                     r.getParent() != null ? r.getParent().getCode() : null,
                     u.getId(),
-                    u.getFullName(),
+                    displayName,
                     u.getEmail(),
                     u.getRole(),
                     u.getDepartment(),
@@ -96,7 +102,8 @@ public class SecurityVerificationService {
                     b.getStartTime(),
                     b.getEndTime(),
                     b.getCheckedInAt(),
-                    b.getCheckedInBy()
+                    b.getCheckedInBy(),
+                    b.getCheckedOutAt()
             );
         }
     }
@@ -106,10 +113,51 @@ public class SecurityVerificationService {
             String code,
             String name,
             ResourceType resourceType,
+            LockStatus lockStatus,
+            Instant lockUpdatedAt,
             Instant queriedAt,
             boolean currentlyOccupied,
             List<OccupantBookingSummary> currentBookings,
             List<OccupantBookingSummary> upcomingBookings
+    ) {}
+
+    public record SecurityRoomSummary(
+            Long resourceId,
+            String code,
+            String name,
+            ResourceType resourceType,
+            int capacity,
+            LockStatus lockStatus,
+            Instant lockUpdatedAt,
+            boolean currentlyOccupied,
+            List<OccupantBookingSummary> currentBookings
+    ) {}
+
+    public record CheckOutRequest(
+            Boolean lockRoom,
+            @Size(max = 500) String note
+    ) {}
+
+    public record CheckOutResponse(
+            OccupantBookingSummary booking,
+            Long doorResourceId,
+            String doorResourceCode,
+            LockStatus doorLockStatus,
+            boolean doorLocked
+    ) {}
+
+    public record UpdateLockStatusRequest(
+            @NotNull LockStatus lockStatus,
+            @Size(max = 500) String note
+    ) {}
+
+    public record RoomLockStatusResponse(
+            Long resourceId,
+            String code,
+            String name,
+            LockStatus lockStatus,
+            Instant lockUpdatedAt,
+            Long lockUpdatedBy
     ) {}
 
     public record VerifyQrRequest(
@@ -144,7 +192,7 @@ public class SecurityVerificationService {
                        r.resource_type,
                        p.code AS parent_code,
                        u.id AS holder_id,
-                       u.full_name AS holder_name,
+                       COALESCE(b.organizer_label, u.full_name) AS holder_name,
                        u.email AS holder_email,
                        u.role AS holder_role,
                        u.department AS holder_department,
@@ -153,12 +201,13 @@ public class SecurityVerificationService {
                        b.start_time,
                        b.end_time,
                        b.checked_in_at,
-                       b.checked_in_by
+                       b.checked_in_by,
+                       b.checked_out_at
                 FROM bookings b
                 JOIN resources r ON r.id = b.resource_id
                 LEFT JOIN resources p ON p.id = r.parent_id
                 JOIN users u ON u.id = b.user_id
-                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK')
+                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
                   AND (b.status <> 'HELD' OR b.hold_expires_at > :now)
                   AND b.start_time <= :queryTime
                   AND b.end_time > :queryTime
@@ -206,7 +255,7 @@ public class SecurityVerificationService {
                        r.resource_type,
                        p.code AS parent_code,
                        u.id AS holder_id,
-                       u.full_name AS holder_name,
+                       COALESCE(b.organizer_label, u.full_name) AS holder_name,
                        u.email AS holder_email,
                        u.role AS holder_role,
                        u.department AS holder_department,
@@ -215,12 +264,13 @@ public class SecurityVerificationService {
                        b.start_time,
                        b.end_time,
                        b.checked_in_at,
-                       b.checked_in_by
+                       b.checked_in_by,
+                       b.checked_out_at
                 FROM bookings b
                 JOIN resources r ON r.id = b.resource_id
                 LEFT JOIN resources p ON p.id = r.parent_id
                 JOIN users u ON u.id = b.user_id
-                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK')
+                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
                   AND (b.status <> 'HELD' OR b.hold_expires_at > :now)
                   AND (
                       b.resource_id = :resourceId
@@ -238,15 +288,171 @@ public class SecurityVerificationService {
                 params, this::mapOccupantRow
         );
 
+        Resource door = resource.getParent() != null ? resource.getParent() : resource;
         return new RoomOccupancyResponse(
                 resource.getId(),
                 resource.getCode(),
                 resource.getName(),
                 resource.getResourceType(),
+                door.getLockStatus(),
+                door.getLockUpdatedAt(),
                 queryTime,
                 !current.isEmpty(),
                 current,
                 upcoming
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public List<SecurityRoomSummary> listRooms(Instant at) {
+        Instant queryTime = at != null ? at : clock.instant();
+        List<OccupantBookingSummary> active = listActiveOccupancy(queryTime, null);
+
+        Map<String, List<OccupantBookingSummary>> byRoomCode = new java.util.HashMap<>();
+        for (OccupantBookingSummary occ : active) {
+            String key = occ.parentResourceCode() != null ? occ.parentResourceCode() : occ.resourceCode();
+            byRoomCode.computeIfAbsent(key, k -> new java.util.ArrayList<>()).add(occ);
+        }
+
+        return jdbc.query("""
+                SELECT id, code, name, resource_type, capacity, lock_status, lock_updated_at
+                FROM resources
+                WHERE active = true AND resource_type <> 'LAB_SEAT'
+                ORDER BY code ASC
+                """, new MapSqlParameterSource(), (rs, i) -> {
+            String code = rs.getString("code");
+            Timestamp lockTs = rs.getTimestamp("lock_updated_at");
+            List<OccupantBookingSummary> roomBookings = byRoomCode.getOrDefault(code, List.of());
+            return new SecurityRoomSummary(
+                    rs.getLong("id"),
+                    code,
+                    rs.getString("name"),
+                    ResourceType.valueOf(rs.getString("resource_type")),
+                    rs.getInt("capacity"),
+                    LockStatus.valueOf(rs.getString("lock_status")),
+                    lockTs != null ? lockTs.toInstant() : null,
+                    !roomBookings.isEmpty(),
+                    roomBookings
+            );
+        });
+    }
+
+    @Transactional
+    public RoomLockStatusResponse updateRoomLockStatus(
+            AuthenticatedUser actor,
+            Long resourceId,
+            UpdateLockStatusRequest request
+    ) {
+        Resource resource = resourceRepository.findByIdWithParent(resourceId)
+                .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "Resource not found"));
+        if (resource.getResourceType() == ResourceType.LAB_SEAT) {
+            throw new ApiErrorException(
+                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.VALIDATION_ERROR,
+                    "Lock status applies to physical rooms (CLASSROOM, LAB, SEMINAR_HALL), not individual seats"
+            );
+        }
+        resourceRepository.findAllByIdInOrderByIdAscForUpdate(List.of(resourceId));
+        Instant now = clock.instant();
+        LockStatus previous = resource.getLockStatus();
+        resource.updateLock(request.lockStatus(), actor.id(), now);
+
+        String action = request.lockStatus() == LockStatus.LOCKED ? "ROOM_LOCKED" : "ROOM_UNLOCKED";
+        auditService.record(
+                null,
+                actor.id(),
+                actor.role().name(),
+                action,
+                previous.name(),
+                request.lockStatus().name(),
+                request.note() == null || request.note().isBlank() ? null : request.note().trim(),
+                Map.of("resourceId", resource.getId(), "resourceCode", resource.getCode())
+        );
+
+        return new RoomLockStatusResponse(
+                resource.getId(),
+                resource.getCode(),
+                resource.getName(),
+                resource.getLockStatus(),
+                resource.getLockUpdatedAt(),
+                resource.getLockUpdatedBy()
+        );
+    }
+
+    @Transactional
+    public CheckOutResponse checkOut(AuthenticatedUser actor, Long bookingId, CheckOutRequest request) {
+        Booking booking = bookingRepository.findByIdWithResourceAndUserForUpdate(bookingId)
+                .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "Booking not found"));
+
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new ApiErrorException(
+                    HttpStatus.CONFLICT,
+                    ErrorCode.INVALID_STATE_TRANSITION,
+                    "Only CONFIRMED bookings can be checked out (current status: " + booking.getStatus() + ")"
+            );
+        }
+
+        Instant now = clock.instant();
+        booking.markCheckedOut(actor.id(), now);
+        String note = (request != null && request.note() != null && !request.note().isBlank())
+                ? request.note().trim()
+                : null;
+        auditService.record(
+                booking.getId(),
+                actor.id(),
+                actor.role().name(),
+                "BOOKING_CHECKED_OUT",
+                BookingStatus.CONFIRMED.name(),
+                BookingStatus.COMPLETED.name(),
+                note,
+                Map.of("resourceCode", booking.getResource().getCode())
+        );
+
+        Resource doorRoom = booking.getResource().getParent() != null
+                ? booking.getResource().getParent()
+                : booking.getResource();
+
+        boolean doorLocked = false;
+        if (request != null && Boolean.TRUE.equals(request.lockRoom())) {
+            resourceRepository.findAllByIdInOrderByIdAscForUpdate(List.of(doorRoom.getId()));
+            Long otherActive = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM bookings b
+                    JOIN resources r ON r.id = b.resource_id
+                    WHERE b.id <> :bookingId
+                      AND b.status IN ('CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
+                      AND b.start_time <= :now
+                      AND b.end_time > :now
+                      AND (b.resource_id = :doorId OR r.parent_id = :doorId)
+                    """, new MapSqlParameterSource()
+                    .addValue("bookingId", booking.getId())
+                    .addValue("doorId", doorRoom.getId())
+                    .addValue("now", Timestamp.from(now)), Long.class);
+
+            if (otherActive == null || otherActive == 0) {
+                LockStatus prev = doorRoom.getLockStatus();
+                if (prev != LockStatus.LOCKED) {
+                    doorRoom.updateLock(LockStatus.LOCKED, actor.id(), now);
+                    auditService.record(
+                            booking.getId(),
+                            actor.id(),
+                            actor.role().name(),
+                            "ROOM_LOCKED",
+                            prev.name(),
+                            LockStatus.LOCKED.name(),
+                            note != null ? note : "Locked on check-out",
+                            Map.of("resourceId", doorRoom.getId(), "resourceCode", doorRoom.getCode())
+                    );
+                }
+                doorLocked = true;
+            }
+        }
+
+        return new CheckOutResponse(
+                OccupantBookingSummary.from(booking),
+                doorRoom.getId(),
+                doorRoom.getCode(),
+                doorRoom.getLockStatus(),
+                doorLocked
         );
     }
 
@@ -350,6 +556,22 @@ public class SecurityVerificationService {
                     "Verified via " + (hasQrToken ? "QR scan" : "manual code"),
                     Map.of("resourceCode", booking.getResource().getCode())
             );
+            Resource doorRoom = booking.getResource().getParent() != null
+                    ? booking.getResource().getParent()
+                    : booking.getResource();
+            if (doorRoom.getLockStatus() == LockStatus.LOCKED) {
+                doorRoom.updateLock(LockStatus.UNLOCKED, actor.id(), now);
+                auditService.record(
+                        booking.getId(),
+                        actor.id(),
+                        actor.role().name(),
+                        "ROOM_UNLOCKED",
+                        LockStatus.LOCKED.name(),
+                        LockStatus.UNLOCKED.name(),
+                        "Auto-unlocked on check-in",
+                        Map.of("resourceId", doorRoom.getId(), "resourceCode", doorRoom.getCode())
+                );
+            }
             return new VerifyQrResponse(
                     true,
                     "VALID_CHECKED_IN",
@@ -400,6 +622,7 @@ public class SecurityVerificationService {
 
     private OccupantBookingSummary mapOccupantRow(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
         Timestamp checkedInTs = rs.getTimestamp("checked_in_at");
+        Timestamp checkedOutTs = rs.getTimestamp("checked_out_at");
         return new OccupantBookingSummary(
                 rs.getLong("booking_id"),
                 rs.getLong("resource_id"),
@@ -417,7 +640,8 @@ public class SecurityVerificationService {
                 rs.getTimestamp("start_time").toInstant(),
                 rs.getTimestamp("end_time").toInstant(),
                 checkedInTs != null ? checkedInTs.toInstant() : null,
-                rs.getObject("checked_in_by", Long.class)
+                rs.getObject("checked_in_by", Long.class),
+                checkedOutTs != null ? checkedOutTs.toInstant() : null
         );
     }
 }

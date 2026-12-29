@@ -1,6 +1,7 @@
 package com.campusslot.ai;
 
 import com.campusslot.auth.AuthenticatedUser;
+import com.campusslot.auth.Role;
 import com.campusslot.resource.ResourceDtos;
 import com.campusslot.resource.ResourceSearchService;
 import com.campusslot.resource.ResourceType;
@@ -75,6 +76,19 @@ public class SmartSearchService {
             );
             List<String> warnings = new ArrayList<>(parsed.warnings());
 
+            if (caller.role() == Role.STUDENT
+                    && (parsed.resourceType() == null
+                        || parsed.resourceType() == ResourceType.LAB
+                        || parsed.resourceType() == ResourceType.LAB_SEAT)) {
+                List<ResourceDtos.ResourceResponse> labs = resourceSearchService.labsWithFreeSeats(
+                        parsed.minCapacity(),
+                        parsed.amenities(),
+                        parsed.startTime(),
+                        parsed.endTime()
+                );
+                return new SmartSearchResponse(dto, warnings, false, labs);
+            }
+
             if (parsed.resourceType() != null && !RolePermissions.canBook(caller.role(), parsed.resourceType())) {
                 warnings.add("role_not_permitted_for_type: " + parsed.resourceType());
                 return new SmartSearchResponse(dto, warnings, false, List.of());
@@ -89,6 +103,7 @@ public class SmartSearchService {
                     parsed.startTime(),
                     parsed.endTime(),
                     availableOnly,
+                    true,
                     true,
                     0,
                     50

@@ -15,9 +15,17 @@ public final class ResourceDtos {
             ResourceType resourceType,
             int capacity,
             List<String> amenities,
-            boolean active
+            boolean active,
+            LockStatus lockStatus,
+            Long inchargeUserId,
+            String inchargeName,
+            Integer seatCount
     ) {
         public static ResourceResponse from(Resource r) {
+            return from(r, null, null);
+        }
+
+        public static ResourceResponse from(Resource r, String inchargeName, Integer seatCount) {
             String pCode = r.getParent() != null ? r.getParent().getCode() : null;
             return new ResourceResponse(
                     r.getId(),
@@ -28,7 +36,11 @@ public final class ResourceDtos {
                     r.getResourceType(),
                     r.getCapacity(),
                     List.copyOf(r.getAmenities()),
-                    r.isActive()
+                    r.isActive(),
+                    r.getLockStatus(),
+                    r.getInchargeUserId(),
+                    inchargeName,
+                    seatCount
             );
         }
     }
@@ -66,5 +78,55 @@ public final class ResourceDtos {
             Instant dayEnd,
             List<ScheduleBlock> blocks,
             List<OpenInterval> openIntervals
+    ) {}
+
+    /** One workstation inside a lab for the requested window. */
+    public record SeatSlot(
+            Long seatId,
+            String code,
+            String label,
+            boolean available,
+            String blockingStatus
+    ) {}
+
+    /** A lab shown once, with all of its seats grouped together. */
+    public record LabWithSeats(
+            Long labId,
+            String code,
+            String name,
+            int capacity,
+            List<String> amenities,
+            LockStatus lockStatus,
+            Long inchargeUserId,
+            String inchargeName,
+            boolean wholeLabBlocked,
+            String wholeLabBlockReason,
+            int totalSeats,
+            int availableSeats,
+            List<SeatSlot> seats
+    ) {}
+
+    public record LabsWithSeatsResponse(
+            Instant windowStart,
+            Instant windowEnd,
+            List<LabWithSeats> labs
+    ) {}
+
+    public record EmptyRoom(
+            Long id,
+            String code,
+            String name,
+            int capacity,
+            List<String> amenities,
+            LockStatus lockStatus,
+            Instant freeFrom,
+            Instant freeUntil
+    ) {}
+
+    public record EmptyRoomsResponse(
+            Instant windowStart,
+            Instant windowEnd,
+            String campusHours,
+            List<EmptyRoom> rooms
     ) {}
 }

@@ -38,9 +38,13 @@ public class RefreshToken {
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
+    @Column(name = "family_id", nullable = false, updatable = false)
+    private java.util.UUID familyId;
+
     protected RefreshToken() {}
 
-    public RefreshToken(Long userId, String tokenHash, Instant expiresAt, Instant createdAt) {
+    public RefreshToken(Long userId, String tokenHash, Instant expiresAt, Instant createdAt, java.util.UUID familyId) {
+        this.familyId = familyId;
         this.userId = userId;
         this.tokenHash = tokenHash;
         this.expiresAt = expiresAt;
@@ -54,6 +58,7 @@ public class RefreshToken {
     public Instant getRevokedAt() { return revokedAt; }
     public Long getReplacedById() { return replacedById; }
     public Instant getCreatedAt() { return createdAt; }
+    public java.util.UUID getFamilyId() { return familyId; }
 
     public void revoke(Instant now, Long replacedById) {
         this.revokedAt = now;

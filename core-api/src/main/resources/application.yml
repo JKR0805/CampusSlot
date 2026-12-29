@@ -67,12 +67,16 @@ campusslot:
     ttl-minutes: 5
     sweeper-delay-ms: ${HOLDS_SWEEPER_DELAY_MS:30000}
     max-concurrent-holds-non-student: 3
+    max-concurrent-holds-club-rep: 5
   student-quota:
     max-active-bookings: 2
     max-duration-hours: 2
     max-advance-days: 7
+  operating-hours:
+    open: "09:00"
+    close: "18:00"
   general-rules:
-    max-duration-hours: 8
+    max-duration-hours: 9
     max-advance-days: 90
   timetable:
     max-payload-bytes: 1048576

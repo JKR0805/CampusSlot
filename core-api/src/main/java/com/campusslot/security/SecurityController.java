@@ -7,6 +7,7 @@ import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -50,6 +51,31 @@ public class SecurityController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant at
     ) {
         return verificationService.getRoomOccupancyByCode(code, at);
+    }
+
+    @GetMapping("/rooms")
+    public List<SecurityVerificationService.SecurityRoomSummary> listRooms(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant at
+    ) {
+        return verificationService.listRooms(at);
+    }
+
+    @PatchMapping("/rooms/{resourceId}/lock-status")
+    public SecurityVerificationService.RoomLockStatusResponse updateRoomLockStatus(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable Long resourceId,
+            @Valid @RequestBody SecurityVerificationService.UpdateLockStatusRequest request
+    ) {
+        return verificationService.updateRoomLockStatus(actor, resourceId, request);
+    }
+
+    @PostMapping("/bookings/{bookingId}/check-out")
+    public SecurityVerificationService.CheckOutResponse checkOut(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable Long bookingId,
+            @Valid @RequestBody(required = false) SecurityVerificationService.CheckOutRequest request
+    ) {
+        return verificationService.checkOut(actor, bookingId, request);
     }
 
     @PostMapping("/verify-qr")

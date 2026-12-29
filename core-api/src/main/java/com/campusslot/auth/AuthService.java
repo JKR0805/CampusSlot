@@ -103,7 +103,7 @@ public class AuthService {
         if (!user.isActive()) {
             throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Account is deactivated");
         }
-        String rawRefresh = createRefreshToken(user.getId());
+        String rawRefresh = createRefreshTokenEntity(user.getId(), clock.instant(), java.util.UUID.randomUUID()).rawToken();
         String accessToken = jwtService.issueAccessToken(user);
         return new AuthResult(
                 new AuthDtos.AuthResponse(accessToken, jwtService.getAccessTokenTtlSeconds(), AuthDtos.UserSummary.from(user)),
@@ -122,15 +122,16 @@ public class AuthService {
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTHENTICATION_FAILED, "Invalid refresh token"));
 
         if (existing.getRevokedAt() != null) {
-            // Reuse detected: revoke every active refresh token for this user and reject
-            refreshTokenRepository.revokeAllActiveForUser(existing.getUserId(), now);
+            // Reuse detected: revoke only this session's token family (other concurrent sessions of a
+            // shared club account stay signed in) and reject
+            refreshTokenRepository.revokeActiveByFamilyId(existing.getFamilyId(), now);
             auditService.recordSystemBookingEvent(
                     null,
                     "REFRESH_TOKEN_REUSE_DETECTED",
                     null,
                     null,
-                    "Previously rotated refresh token presented; revoked all active sessions",
-                    Map.of("userId", existing.getUserId())
+                    "Previously rotated refresh token presented; revoked that session's token family",
+                    Map.of("userId", existing.getUserId(), "familyId", existing.getFamilyId().toString())
             );
             throw new ApiErrorException(HttpStatus.UNAUTHORIZED, ErrorCode.AUTHENTICATION_FAILED, "Refresh token has been revoked");
         }
@@ -146,7 +147,7 @@ public class AuthService {
             throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Account is deactivated");
         }
 
-        IssuedToken issued = createRefreshTokenEntity(user.getId(), now);
+        IssuedToken issued = createRefreshTokenEntity(user.getId(), now, existing.getFamilyId());
         existing.revoke(now, issued.entity().getId());
         String accessToken = jwtService.issueAccessToken(user);
         return new AuthResult(
@@ -183,17 +184,13 @@ public class AuthService {
 
     private record IssuedToken(String rawToken, RefreshToken entity) {}
 
-    private String createRefreshToken(Long userId) {
-        return createRefreshTokenEntity(userId, clock.instant()).rawToken();
-    }
-
-    private IssuedToken createRefreshTokenEntity(Long userId, Instant now) {
+    private IssuedToken createRefreshTokenEntity(Long userId, Instant now, java.util.UUID familyId) {
         byte[] bytes = new byte[32];
         secureRandom.nextBytes(bytes);
         String raw = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String hash = sha256Hex(raw);
         Instant expiresAt = now.plus(properties.jwt().refreshTokenTtlDays(), ChronoUnit.DAYS);
-        RefreshToken saved = refreshTokenRepository.save(new RefreshToken(userId, hash, expiresAt, now));
+        RefreshToken saved = refreshTokenRepository.save(new RefreshToken(userId, hash, expiresAt, now, familyId));
         return new IssuedToken(raw, saved);
     }
 

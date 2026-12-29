@@ -21,7 +21,7 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/approvals")
-@PreAuthorize("hasAnyRole('FACULTY', 'ADMIN')")
+@PreAuthorize("hasAnyRole('LAB_INCHARGE', 'ADMIN')")
 public class ApprovalController {
 
     private final ApprovalService approvalService;
@@ -31,8 +31,10 @@ public class ApprovalController {
     }
 
     @GetMapping("/pending")
-    public List<BookingDtos.PendingApprovalResponse> listPending() {
-        return approvalService.listPending();
+    public List<BookingDtos.PendingApprovalResponse> listPending(
+            @AuthenticationPrincipal AuthenticatedUser actor
+    ) {
+        return approvalService.listPending(actor);
     }
 
     @PostMapping("/{bookingId}/approve")

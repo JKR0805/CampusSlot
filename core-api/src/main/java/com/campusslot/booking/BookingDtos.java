@@ -1,5 +1,6 @@
 package com.campusslot.booking;
 
+import com.campusslot.auth.Role;
 import com.campusslot.resource.ResourceType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -48,6 +49,8 @@ public final class BookingDtos {
             String purpose,
             boolean qrPassAvailable,
             Instant checkedInAt,
+            Instant checkedOutAt,
+            String organizerLabel,
             long version,
             Instant createdAt,
             Instant updatedAt
@@ -71,6 +74,8 @@ public final class BookingDtos {
                     b.getPurpose(),
                     b.getStatus() == BookingStatus.CONFIRMED && b.getQrNonce() != null,
                     b.getCheckedInAt(),
+                    b.getCheckedOutAt(),
+                    b.getOrganizerLabel(),
                     b.getVersion(),
                     b.getCreatedAt(),
                     b.getUpdatedAt()
@@ -84,9 +89,12 @@ public final class BookingDtos {
             String resourceCode,
             String resourceName,
             ResourceType resourceType,
+            String parentResourceCode,
             Long requesterId,
             String requesterName,
             String requesterEmail,
+            Role requesterRole,
+            String approverTarget,
             Instant startTime,
             Instant endTime,
             String purpose,
@@ -95,15 +103,19 @@ public final class BookingDtos {
         public static PendingApprovalResponse from(Booking b) {
             var r = b.getResource();
             var u = b.getUser();
+            String target = r.getResourceType() == ResourceType.LAB_SEAT ? "LAB_INCHARGE" : "ADMIN";
             return new PendingApprovalResponse(
                     b.getId(),
                     r.getId(),
                     r.getCode(),
                     r.getName(),
                     r.getResourceType(),
+                    r.getParent() != null ? r.getParent().getCode() : null,
                     u.getId(),
                     u.getFullName(),
                     u.getEmail(),
+                    u.getRole(),
+                    target,
                     b.getStartTime(),
                     b.getEndTime(),
                     b.getPurpose(),

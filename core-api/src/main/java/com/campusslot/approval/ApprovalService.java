@@ -2,6 +2,7 @@ package com.campusslot.approval;
 
 import com.campusslot.audit.AuditService;
 import com.campusslot.auth.AuthenticatedUser;
+import com.campusslot.auth.Role;
 import com.campusslot.booking.Booking;
 import com.campusslot.booking.BookingDtos;
 import com.campusslot.booking.BookingRepository;
@@ -9,6 +10,8 @@ import com.campusslot.booking.BookingService;
 import com.campusslot.booking.BookingStatus;
 import com.campusslot.common.ApiErrorException;
 import com.campusslot.common.ErrorCode;
+import com.campusslot.resource.Resource;
+import com.campusslot.resource.ResourceType;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,8 +35,11 @@ public class ApprovalService {
     }
 
     @Transactional(readOnly = true)
-    public List<BookingDtos.PendingApprovalResponse> listPending() {
-        return bookingRepository.findPendingApprovals(clock.instant()).stream()
+    public List<BookingDtos.PendingApprovalResponse> listPending(AuthenticatedUser actor) {
+        List<Booking> pending = actor.role() == Role.LAB_INCHARGE
+                ? bookingRepository.findPendingApprovalsForIncharge(actor.id(), clock.instant())
+                : bookingRepository.findPendingApprovals(clock.instant());
+        return pending.stream()
                 .map(BookingDtos.PendingApprovalResponse::from)
                 .toList();
     }
@@ -42,6 +48,8 @@ public class ApprovalService {
     public BookingService.BookingActionOutcome approve(AuthenticatedUser actor, Long bookingId) {
         Booking booking = bookingRepository.findByIdWithResourceForUpdate(bookingId)
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "Booking not found"));
+
+        assertAuthorizedApprover(actor, booking);
 
         if (booking.getStatus() != BookingStatus.PENDING_APPROVAL) {
             throw new ApiErrorException(
@@ -74,7 +82,7 @@ public class ApprovalService {
                 booking.getId(),
                 actor.id(),
                 actor.role().name(),
-                "CLUB_APPROVED",
+                "BOOKING_APPROVED",
                 BookingStatus.PENDING_APPROVAL.name(),
                 BookingStatus.CONFIRMED.name(),
                 null,
@@ -92,6 +100,8 @@ public class ApprovalService {
         Booking booking = bookingRepository.findByIdWithResourceForUpdate(bookingId)
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "Booking not found"));
 
+        assertAuthorizedApprover(actor, booking);
+
         if (booking.getStatus() != BookingStatus.PENDING_APPROVAL) {
             throw new ApiErrorException(
                     HttpStatus.CONFLICT,
@@ -107,7 +117,7 @@ public class ApprovalService {
                 booking.getId(),
                 actor.id(),
                 actor.role().name(),
-                "CLUB_REJECTED",
+                "BOOKING_REJECTED",
                 BookingStatus.PENDING_APPROVAL.name(),
                 BookingStatus.REJECTED.name(),
                 trimmedReason,
@@ -115,5 +125,26 @@ public class ApprovalService {
         );
 
         return BookingDtos.BookingResponse.from(booking);
+    }
+
+    private void assertAuthorizedApprover(AuthenticatedUser actor, Booking booking) {
+        if (actor.isAdmin()) {
+            return;
+        }
+        if (actor.role() == Role.LAB_INCHARGE) {
+            Resource res = booking.getResource();
+            Resource parent = res.getParent();
+            if (res.getResourceType() == ResourceType.LAB_SEAT
+                    && parent != null
+                    && actor.id().equals(parent.getInchargeUserId())) {
+                return;
+            }
+            throw new ApiErrorException(
+                    HttpStatus.FORBIDDEN,
+                    ErrorCode.FORBIDDEN_APPROVER,
+                    "Lab In-Charge can only approve or reject seat requests in their assigned lab"
+            );
+        }
+        throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN_APPROVER, "Not authorized to approve this booking");
     }
 }

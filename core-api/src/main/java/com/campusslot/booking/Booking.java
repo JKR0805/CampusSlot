@@ -70,6 +70,15 @@ public class Booking {
     @Column(name = "checked_in_by")
     private Long checkedInBy;
 
+    @Column(name = "checked_out_at")
+    private Instant checkedOutAt;
+
+    @Column(name = "checked_out_by")
+    private Long checkedOutBy;
+
+    @Column(name = "organizer_label", length = 160)
+    private String organizerLabel;
+
     @Version
     @Column(name = "version", nullable = false)
     private long version;
@@ -121,6 +130,10 @@ public class Booking {
     public UUID getQrNonce() { return qrNonce; }
     public Instant getCheckedInAt() { return checkedInAt; }
     public Long getCheckedInBy() { return checkedInBy; }
+    public Instant getCheckedOutAt() { return checkedOutAt; }
+    public Long getCheckedOutBy() { return checkedOutBy; }
+    public String getOrganizerLabel() { return organizerLabel; }
+    public void setOrganizerLabel(String organizerLabel) { this.organizerLabel = organizerLabel; }
     public long getVersion() { return version; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
@@ -134,6 +147,14 @@ public class Booking {
     public void markCheckedIn(Long securityUserId, Instant now) {
         this.checkedInAt = now;
         this.checkedInBy = securityUserId;
+        this.updatedAt = now;
+    }
+
+    public void markCheckedOut(Long securityUserId, Instant now) {
+        this.status = BookingStatus.COMPLETED;
+        this.holdExpiresAt = null;
+        this.checkedOutAt = now;
+        this.checkedOutBy = securityUserId;
         this.updatedAt = now;
     }
 

@@ -81,7 +81,7 @@ public class TimetableImportService {
 
     public record TimetableCancelResponse(UUID importBatchId, int cancelledCount) {}
 
-    private record ExpandedBlock(Resource room, Instant startTime, Instant endTime, String course) {}
+    private record ExpandedBlock(Resource room, Instant startTime, Instant endTime, String course, String organizerLabel) {}
 
     @Transactional
     public TimetableImportResponse importTimetable(AuthenticatedUser admin, byte[] xmlBytes) {
@@ -175,7 +175,7 @@ public class TimetableImportService {
                     SELECT b.id, r.code, b.start_time, b.end_time, b.status
                     FROM bookings b
                     JOIN resources r ON r.id = b.resource_id
-                    WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK')
+                    WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
                       AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange(:start, :end, '[)')
                       AND (b.resource_id = :roomId OR (:isLab = true AND r.parent_id = :roomId))
                     """, new MapSqlParameterSource()
@@ -208,7 +208,7 @@ public class TimetableImportService {
         User adminRef = userRepository.getReferenceById(admin.id());
         List<Booking> toInsert = new ArrayList<>(expanded.size());
         for (ExpandedBlock b : expanded) {
-            toInsert.add(new Booking(
+            Booking blk = new Booking(
                     b.room(),
                     adminRef,
                     b.startTime(),
@@ -218,7 +218,9 @@ public class TimetableImportService {
                     b.course(),
                     importBatchId,
                     now
-            ));
+            );
+            blk.setOrganizerLabel(b.organizerLabel());
+            toInsert.add(blk);
         }
         bookingRepository.saveAll(toInsert);
         bookingRepository.flush();
@@ -305,7 +307,10 @@ public class TimetableImportService {
                                 "DST transition produced invalid interval for " + slot.roomCode() + " on " + d
                         );
                     }
-                    blocks.add(new ExpandedBlock(roomByCode.get(slot.roomCode().toUpperCase(Locale.ROOT)), start, end, slot.course()));
+                    String label = slot.faculty() != null
+                            ? slot.faculty() + " (" + slot.course() + ")"
+                            : "Class: " + slot.course();
+                    blocks.add(new ExpandedBlock(roomByCode.get(slot.roomCode().toUpperCase(Locale.ROOT)), start, end, slot.course(), label));
                 }
             }
         }

@@ -14,7 +14,8 @@ public record CampusSlotProperties(
         StudentQuota studentQuota,
         GeneralRules generalRules,
         Timetable timetable,
-        Security security
+        Security security,
+        OperatingHours operatingHours
 ) {
     public record Jwt(
             String secret,
@@ -32,7 +33,13 @@ public record CampusSlotProperties(
     public record Holds(
             long ttlMinutes,
             long sweeperDelayMs,
-            int maxConcurrentHoldsNonStudent
+            int maxConcurrentHoldsNonStudent,
+            int maxConcurrentHoldsClubRep
+    ) {}
+
+    public record OperatingHours(
+            String open,
+            String close
     ) {}
 
     public record StudentQuota(

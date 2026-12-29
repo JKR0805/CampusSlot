@@ -30,6 +30,7 @@
                         <xs:attribute name="start" type="WallClockTime" use="required"/>
                         <xs:attribute name="end" type="WallClockTime" use="required"/>
                         <xs:attribute name="course" type="xs:string" use="required"/>
+                        <xs:attribute name="faculty" type="xs:string" use="optional"/>
                     </xs:complexType>
                 </xs:element>
                 <xs:element name="exclusion" minOccurs="0" maxOccurs="unbounded">

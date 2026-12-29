@@ -6,6 +6,7 @@ import com.campusslot.auth.Role;
 import com.campusslot.auth.User;
 import com.campusslot.auth.UserRepository;
 import com.campusslot.common.ApiErrorException;
+import com.campusslot.common.CampusCalendar;
 import com.campusslot.common.CampusSlotProperties;
 import com.campusslot.common.ErrorCode;
 import com.campusslot.resource.Resource;
@@ -46,6 +47,7 @@ public class BookingService {
     private final NamedParameterJdbcTemplate jdbc;
     private final EntityManager entityManager;
     private final CampusSlotProperties properties;
+    private final CampusCalendar calendar;
     private final Clock clock;
 
     public BookingService(
@@ -57,6 +59,7 @@ public class BookingService {
             NamedParameterJdbcTemplate jdbc,
             EntityManager entityManager,
             CampusSlotProperties properties,
+            CampusCalendar calendar,
             Clock clock
     ) {
         this.bookingRepository = bookingRepository;
@@ -67,6 +70,7 @@ public class BookingService {
         this.jdbc = jdbc;
         this.entityManager = entityManager;
         this.properties = properties;
+        this.calendar = calendar;
         this.clock = clock;
     }
 
@@ -101,8 +105,15 @@ public class BookingService {
         Instant now = clock.instant();
         validateTimeWindow(caller.role(), request.startTime(), request.endTime(), now);
 
-        if (caller.role() == Role.CLUB_LEAD && (request.purpose() == null || request.purpose().isBlank())) {
-            throw new ApiErrorException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, "CLUB_LEAD must provide a non-empty purpose");
+        if ((caller.role() == Role.CLUB_REP
+                || caller.role() == Role.FACULTY
+                || caller.role() == Role.LAB_INCHARGE)
+                && (request.purpose() == null || request.purpose().isBlank())) {
+            throw new ApiErrorException(
+                    HttpStatus.BAD_REQUEST,
+                    ErrorCode.VALIDATION_ERROR,
+                    caller.role() + " must provide a non-empty purpose"
+            );
         }
 
         // Global Lock Order Step 1: Lock user row for quota / hold-limit enforcement
@@ -206,10 +217,12 @@ public class BookingService {
             return BookingActionOutcome.expired(ErrorCode.HOLD_EXPIRED, "Hold expired before confirmation");
         }
 
-        BookingStatus nextStatus = caller.role() == Role.CLUB_LEAD
-                ? BookingStatus.PENDING_APPROVAL
-                : BookingStatus.CONFIRMED;
-        String action = caller.role() == Role.CLUB_LEAD ? "APPROVAL_REQUESTED" : "BOOKING_CONFIRMED";
+        BookingStatus nextStatus = caller.role() == Role.ADMIN
+                ? BookingStatus.CONFIRMED
+                : BookingStatus.PENDING_APPROVAL;
+        String action = nextStatus == BookingStatus.PENDING_APPROVAL
+                ? "APPROVAL_REQUESTED"
+                : "BOOKING_CONFIRMED";
 
         booking.transitionTo(nextStatus, null, now);
         if (nextStatus == BookingStatus.CONFIRMED) {
@@ -242,9 +255,9 @@ public class BookingService {
             throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Not allowed to cancel this booking");
         }
 
-        if (fromStatus == BookingStatus.ACADEMIC_BLOCK) {
+        if (fromStatus == BookingStatus.ACADEMIC_BLOCK || fromStatus == BookingStatus.MAINTENANCE_BLOCK) {
             if (!isAdmin) {
-                throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Only ADMIN can cancel academic blocks");
+                throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Only ADMIN can cancel academic or maintenance blocks");
             }
         } else if (fromStatus != BookingStatus.HELD
                 && fromStatus != BookingStatus.PENDING_APPROVAL
@@ -268,7 +281,11 @@ public class BookingService {
         }
 
         booking.transitionTo(BookingStatus.CANCELLED, null, now);
-        String action = fromStatus == BookingStatus.ACADEMIC_BLOCK ? "ACADEMIC_BLOCK_CANCELLED" : "BOOKING_CANCELLED";
+        String action = switch (fromStatus) {
+            case ACADEMIC_BLOCK -> "ACADEMIC_BLOCK_CANCELLED";
+            case MAINTENANCE_BLOCK -> "MAINTENANCE_BLOCK_CANCELLED";
+            default -> "BOOKING_CANCELLED";
+        };
         auditService.record(
                 booking.getId(),
                 caller.id(),
@@ -290,7 +307,7 @@ public class BookingService {
             BookingDtos.PreemptAndBookRequest request
     ) {
         if (!RolePermissions.canPreempt(caller.role())) {
-            throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Only FACULTY or ADMIN can preempt bookings");
+            throw new ApiErrorException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN, "Only LAB_INCHARGE or ADMIN can preempt bookings");
         }
         idempotencyService.validateKeyHeader(idempotencyKey);
         String requestHash = idempotencyService.computeRequestHash("POST", "/api/v1/bookings/preempt-and-book", request);
@@ -317,6 +334,13 @@ public class BookingService {
         }
         if (!lab.isActive()) {
             throw new ApiErrorException(HttpStatus.CONFLICT, ErrorCode.RESOURCE_INACTIVE, "Lab is not active");
+        }
+        if (caller.role() == Role.LAB_INCHARGE && !caller.id().equals(lab.getInchargeUserId())) {
+            throw new ApiErrorException(
+                    HttpStatus.FORBIDDEN,
+                    ErrorCode.FORBIDDEN_APPROVER,
+                    "Only the assigned Lab In-Charge for " + lab.getCode() + " or an ADMIN can preempt seats in this lab"
+            );
         }
 
         // Step A: Expire stale holds on lab + child seats
@@ -506,6 +530,7 @@ public class BookingService {
         if (!start.isAfter(now)) {
             throw new ApiErrorException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR, "startTime must be in the future");
         }
+        calendar.assertWithinOperatingHours(start, end);
         Duration duration = Duration.between(start, end);
         int maxDurationHours = role == Role.STUDENT
                 ? properties.studentQuota().maxDurationHours()
@@ -536,7 +561,7 @@ public class BookingService {
                     WHERE user_id = :userId
                       AND end_time > :now
                       AND (
-                          status = 'CONFIRMED'
+                          status IN ('CONFIRMED', 'PENDING_APPROVAL')
                           OR (status = 'HELD' AND hold_expires_at > :now)
                       )
                     """, new MapSqlParameterSource()
@@ -559,7 +584,9 @@ public class BookingService {
                     """, new MapSqlParameterSource()
                     .addValue("userId", user.getId())
                     .addValue("now", Timestamp.from(now)), Long.class);
-            int maxHolds = properties.holds().maxConcurrentHoldsNonStudent();
+            int maxHolds = user.getRole() == Role.CLUB_REP
+                    ? properties.holds().maxConcurrentHoldsClubRep()
+                    : properties.holds().maxConcurrentHoldsNonStudent();
             if (holdCount != null && holdCount >= maxHolds) {
                 throw new ApiErrorException(
                         HttpStatus.CONFLICT,
@@ -616,7 +643,7 @@ public class BookingService {
                 FROM bookings b
                 JOIN resources r ON r.id = b.resource_id
                 JOIN users u ON u.id = b.user_id
-                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK')
+                WHERE b.status IN ('HELD', 'PENDING_APPROVAL', 'CONFIRMED', 'ACADEMIC_BLOCK', 'MAINTENANCE_BLOCK')
                   AND tstzrange(b.start_time, b.end_time, '[)') && tstzrange(:start, :end, '[)')
                   AND """ + resourceClause + " ORDER BY b.id ASC" + (forUpdate ? " FOR UPDATE OF b" : "");
 
@@ -635,7 +662,9 @@ public class BookingService {
     private boolean isPreemptable(Long labId, OverlapRow row) {
         return labId.equals(row.resourceParentId())
                 && "STUDENT".equals(row.ownerRole())
-                && ("HELD".equals(row.status()) || "CONFIRMED".equals(row.status()));
+                && ("HELD".equals(row.status())
+                    || "PENDING_APPROVAL".equals(row.status())
+                    || "CONFIRMED".equals(row.status()));
     }
 
     private BookingDtos.ConflictInfo toConflictInfo(OverlapRow row, boolean preemptable) {

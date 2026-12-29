@@ -70,7 +70,7 @@ public class BookingController {
     }
 
     @PostMapping("/preempt-and-book")
-    @PreAuthorize("hasAnyRole('FACULTY', 'ADMIN')")
+    @PreAuthorize("hasAnyRole('LAB_INCHARGE', 'ADMIN')")
     public ResponseEntity<BookingDtos.PreemptAndBookResponse> preemptAndBook(
             @AuthenticationPrincipal AuthenticatedUser caller,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,

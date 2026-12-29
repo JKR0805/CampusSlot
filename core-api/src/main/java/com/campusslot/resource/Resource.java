@@ -52,6 +52,19 @@ public class Resource {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    @Column(name = "incharge_user_id")
+    private Long inchargeUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "lock_status", nullable = false, length = 16)
+    private LockStatus lockStatus = LockStatus.LOCKED;
+
+    @Column(name = "lock_updated_at")
+    private java.time.Instant lockUpdatedAt;
+
+    @Column(name = "lock_updated_by")
+    private Long lockUpdatedBy;
+
     protected Resource() {}
 
     public Resource(Resource parent, String code, String name, ResourceType resourceType, int capacity, List<String> amenities) {
@@ -74,6 +87,18 @@ public class Resource {
     public int getCapacity() { return capacity; }
     public List<String> getAmenities() { return amenities; }
     public boolean isActive() { return active; }
+    public Long getInchargeUserId() { return inchargeUserId; }
+    public LockStatus getLockStatus() { return lockStatus; }
+    public java.time.Instant getLockUpdatedAt() { return lockUpdatedAt; }
+    public Long getLockUpdatedBy() { return lockUpdatedBy; }
+
+    public void setInchargeUserId(Long inchargeUserId) { this.inchargeUserId = inchargeUserId; }
+
+    public void updateLock(LockStatus status, Long byUserId, java.time.Instant now) {
+        this.lockStatus = status;
+        this.lockUpdatedBy = byUserId;
+        this.lockUpdatedAt = now;
+    }
 
     public Long getLockTargetId() {
         Long pid = getParentId();

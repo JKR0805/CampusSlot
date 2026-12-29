@@ -48,6 +48,19 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @Query("""
             SELECT b FROM Booking b
+            JOIN FETCH b.resource r
+            JOIN FETCH r.parent p
+            JOIN FETCH b.user u
+            WHERE b.status = com.campusslot.booking.BookingStatus.PENDING_APPROVAL
+              AND b.startTime > :now
+              AND r.resourceType = com.campusslot.resource.ResourceType.LAB_SEAT
+              AND p.inchargeUserId = :inchargeUserId
+            ORDER BY b.startTime ASC, b.id ASC
+            """)
+    List<Booking> findPendingApprovalsForIncharge(@Param("inchargeUserId") Long inchargeUserId, @Param("now") Instant now);
+
+    @Query("""
+            SELECT b FROM Booking b
             WHERE b.status = com.campusslot.booking.BookingStatus.PENDING_APPROVAL
               AND b.startTime > :now
             ORDER BY b.startTime ASC, b.id ASC

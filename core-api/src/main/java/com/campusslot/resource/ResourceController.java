@@ -47,10 +47,31 @@ public class ResourceController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant end,
             @RequestParam(defaultValue = "false") boolean availableOnly,
             @RequestParam(defaultValue = "true") boolean bookableOnly,
+            @RequestParam(defaultValue = "false") boolean excludeSeats,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size
     ) {
-        return searchService.search(caller, type, minCapacity, amenities, start, end, availableOnly, bookableOnly, page, size);
+        return searchService.search(
+                caller, type, minCapacity, amenities, start, end,
+                availableOnly, bookableOnly, excludeSeats, page, size
+        );
+    }
+
+    @GetMapping("/labs-with-seats")
+    public ResourceDtos.LabsWithSeatsResponse labsWithSeats(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant start,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant end,
+            @RequestParam(name = "amenity", required = false) List<String> amenities
+    ) {
+        return searchService.labsWithSeats(start, end, amenities);
+    }
+
+    @GetMapping("/empty-rooms")
+    public ResourceDtos.EmptyRoomsResponse emptyRooms(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant start,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant end
+    ) {
+        return searchService.emptyRooms(start, end);
     }
 
     @GetMapping("/{id}/schedule")

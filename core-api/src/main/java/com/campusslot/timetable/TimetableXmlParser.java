@@ -44,7 +44,7 @@ public class TimetableXmlParser {
         this.timetableSchema = loadClasspathSchema();
     }
 
-    public record SlotDef(String roomCode, DayOfWeek day, LocalTime start, LocalTime end, String course) {}
+    public record SlotDef(String roomCode, DayOfWeek day, LocalTime start, LocalTime end, String course, String faculty) {}
     public record ParsedTimetable(LocalDate semesterStart, LocalDate semesterEnd, ZoneId timezone, List<SlotDef> slots, Set<LocalDate> exclusions) {}
 
     public ParsedTimetable parse(byte[] xmlBytes) {
@@ -84,6 +84,8 @@ public class TimetableXmlParser {
             LocalTime start = LocalTime.parse(el.getAttribute("start"));
             LocalTime end = LocalTime.parse(el.getAttribute("end"));
             String course = el.getAttribute("course").trim();
+            String facultyRaw = el.hasAttribute("faculty") ? el.getAttribute("faculty").trim() : "";
+            String faculty = facultyRaw.isEmpty() ? null : facultyRaw;
             if (room.isEmpty() || course.isEmpty()) {
                 throw new ApiErrorException(HttpStatus.BAD_REQUEST, ErrorCode.INVALID_TIMETABLE_XML, "Slot room and course must be non-empty");
             }
@@ -94,7 +96,7 @@ public class TimetableXmlParser {
                         "Slot start time must be before end time for room " + room + " (" + course + ")"
                 );
             }
-            slots.add(new SlotDef(room, day, start, end, course));
+            slots.add(new SlotDef(room, day, start, end, course, faculty));
         }
 
         Set<LocalDate> exclusions = new HashSet<>();
