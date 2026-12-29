@@ -44,13 +44,13 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
         Long roomId = objectMapper.readTree(roomRes.getResponse().getContentAsString()).get("id").asLong();
 
         // Pick a Monday 3 weeks ahead, spanning 3 Mondays (21 days), excluding the 2nd Monday
-        LocalDate firstMonday = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusWeeks(3).with(DayOfWeek.MONDAY);
+        LocalDate firstMonday = LocalDate.ofInstant(testClock.instant(), CAMPUS_ZONE).plusWeeks(3).with(DayOfWeek.MONDAY);
         LocalDate excludedMonday = firstMonday.plusWeeks(1);
         LocalDate endSunday = firstMonday.plusDays(20);
 
         String xml = """
                 <timetable semesterStart="%s" semesterEnd="%s" timezone="Asia/Kolkata">
-                  <slot room="%s" day="MON" start="09:00" end="11:00" course="CS301-%s" />
+                  <slot room="%s" day="MON" start="09:00" end="11:00" course="CS301-%s" faculty="Dr. Rao" />
                   <exclusion date="%s" reason="Holiday" />
                 </timetable>
                 """.formatted(firstMonday, endSunday, roomCode, tag, excludedMonday);
@@ -66,7 +66,7 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
 
         String batchId = objectMapper.readTree(importRes.getResponse().getContentAsString()).get("importBatchId").asText();
 
-        // Security desk sees academic block occupying the room on the first Monday at 09:30 IST
+        // Security desk sees academic block with faculty/course organizer label (not "Campus Admin")
         ZonedDateTime checkAt = firstMonday.atTime(9, 30).atZone(ZoneId.of("Asia/Kolkata"));
         mockMvc.perform(get("/api/v1/security/rooms/" + roomId + "/occupancy")
                         .header("Authorization", "Bearer " + securityToken)
@@ -74,6 +74,7 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentlyOccupied").value(true))
                 .andExpect(jsonPath("$.currentBookings[0].status").value("ACADEMIC_BLOCK"))
+                .andExpect(jsonPath("$.currentBookings[0].holderName").value("Dr. Rao (CS301-" + tag + ")"))
                 .andExpect(jsonPath("$.currentBookings[0].purpose").value("CS301-" + tag));
 
         // Excluded Monday is NOT occupied
@@ -162,7 +163,7 @@ class TimetableImportIntegrationTest extends AbstractIntegrationTest {
         Long roomId = objectMapper.readTree(roomRes.getResponse().getContentAsString()).get("id").asLong();
 
         // Book the 2nd Monday slot as faculty
-        LocalDate firstMonday = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusWeeks(4).with(DayOfWeek.MONDAY);
+        LocalDate firstMonday = LocalDate.ofInstant(testClock.instant(), CAMPUS_ZONE).plusWeeks(4).with(DayOfWeek.MONDAY);
         LocalDate secondMonday = firstMonday.plusWeeks(1);
         ZonedDateTime bStart = secondMonday.atTime(9, 0).atZone(ZoneId.of("Asia/Kolkata"));
         ZonedDateTime bEnd = secondMonday.atTime(10, 0).atZone(ZoneId.of("Asia/Kolkata"));

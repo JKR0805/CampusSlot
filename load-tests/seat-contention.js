@@ -43,8 +43,9 @@ export function setup() {
     headers: { Authorization: `Bearer ${tokens[0]}` },
   });
   const seat = res.json("items").find((r) => r.code === SEAT_CODE);
-  const start = new Date(Date.now() + 3 * 24 * 3600 * 1000);
-  start.setMinutes(0, 0, 0);
+  const d = new Date(Date.now() + 3 * 24 * 3600 * 1000);
+  // 10:00 IST = 04:30 UTC (inside 09:00-18:00 IST campus operating hours)
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 4, 30, 0, 0));
   const end = new Date(start.getTime() + 3600 * 1000);
   return { tokens, resourceId: seat.id, startTime: start.toISOString(), endTime: end.toISOString(), runId };
 }

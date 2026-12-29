@@ -47,8 +47,9 @@ export function setup() {
   const items = res.json("items");
   const lab = items.find((r) => r.code === LAB_CODE);
   const seats = items.filter((r) => r.parentId === lab.id);
-  const start = new Date(Date.now() + 4 * 24 * 3600 * 1000);
-  start.setMinutes(0, 0, 0);
+  const d = new Date(Date.now() + 4 * 24 * 3600 * 1000);
+  // 11:00 IST = 05:30 UTC (inside 09:00-18:00 IST campus operating hours)
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 5, 30, 0, 0));
   const end = new Date(start.getTime() + 3600 * 1000);
   return { facultyToken, studentTokens, labId: lab.id, seatIds: seats.map((s) => s.id), startTime: start.toISOString(), endTime: end.toISOString(), runId };
 }
@@ -62,6 +63,7 @@ export default function (data) {
     resourceId,
     startTime: data.startTime,
     endTime: data.endTime,
+    purpose: isFaculty ? "Load test lab session" : undefined,
   }), {
     headers: {
       "Content-Type": "application/json",

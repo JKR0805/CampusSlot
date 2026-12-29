@@ -229,6 +229,7 @@ public class AdminService {
                 """, new MapSqlParameterSource(), (rs, i) -> {
             Array arr = rs.getArray("amenities");
             List<String> amenities = arr == null ? List.of() : Arrays.asList((String[]) arr.getArray());
+            Long seatCount = rs.getObject("seat_count", Long.class);
             return new ResourceDtos.ResourceResponse(
                     rs.getLong("id"),
                     rs.getObject("parent_id", Long.class),
@@ -242,7 +243,7 @@ public class AdminService {
                     LockStatus.valueOf(rs.getString("lock_status")),
                     rs.getObject("incharge_user_id", Long.class),
                     rs.getString("incharge_name"),
-                    rs.getObject("seat_count", Integer.class)
+                    seatCount == null ? null : seatCount.intValue()
             );
         });
     }

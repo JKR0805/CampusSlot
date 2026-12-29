@@ -77,9 +77,10 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void smartSearchEnforcesRbacWhenParsedTypeIsForbiddenForStudent() throws Exception {
+    void smartSearchReturnsGroupedLabsForStudentAndEnforcesRbacOnSeminarHall() throws Exception {
         String studentToken = loginAndGetAccessToken("student@vnrvjiet.in", "Campus@123");
 
+        // Student searching for a LAB gets grouped LAB cards (with free seats), never loose seats
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
                 .willReturn(aResponse()
                         .withHeader("Content-Type", "application/json")
@@ -100,8 +101,32 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("query", "lab with projector"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fallbackUsed").value(false))
+                .andExpect(jsonPath("$.results[?(@.code == 'CSE-LAB-302')]").exists());
+
+        // Student searching for a SEMINAR_HALL gets role_not_permitted_for_type warning
+        WIREMOCK.resetAll();
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
+                .willReturn(aResponse()
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("""
+                                {
+                                  "resource_type": "SEMINAR_HALL",
+                                  "min_capacity": 100,
+                                  "amenities": [],
+                                  "start_time": null,
+                                  "end_time": null,
+                                  "warnings": []
+                                }
+                                """)));
+
+        mockMvc.perform(post("/api/v1/resources/smart-search")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("query", "seminar hall for 100"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fallbackUsed").value(false))
                 .andExpect(jsonPath("$.results.length()").value(0))
-                .andExpect(jsonPath("$.warnings[0]").value("role_not_permitted_for_type: LAB"));
+                .andExpect(jsonPath("$.warnings[0]").value("role_not_permitted_for_type: SEMINAR_HALL"));
     }
 
     @Test

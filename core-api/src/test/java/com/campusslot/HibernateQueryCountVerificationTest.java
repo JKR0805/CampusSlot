@@ -49,18 +49,19 @@ class HibernateQueryCountVerificationTest extends AbstractIntegrationTest {
     void joinFetchEliminatesNPlusOneOnPendingApprovalsQuery() {
         int n = 20;
         String tag = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
-        Instant base = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        Instant now = testClock.instant();
+        Instant base = now.plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
 
-        // Seed 20 distinct club-lead users + 20 distinct classrooms + 20 PENDING_APPROVAL bookings
+        // Seed 20 distinct club-rep users + 20 distinct classrooms + 20 PENDING_APPROVAL bookings
         txTemplate.executeWithoutResult(status -> {
             for (int i = 0; i < n; i++) {
                 User u = userRepository.save(new User(
                         "nplus1." + tag + "." + i + "@vnrvjiet.in",
                         passwordEncoder.encode("Pass@1234"),
-                        "Club Lead " + i,
-                        com.campusslot.auth.Role.CLUB_LEAD,
+                        "Club Rep " + i,
+                        com.campusslot.auth.Role.CLUB_REP,
                         "Clubs",
-                        Instant.now()
+                        now
                 ));
                 Resource r = resourceRepository.save(new Resource(
                         null,
@@ -78,7 +79,7 @@ class HibernateQueryCountVerificationTest extends AbstractIntegrationTest {
                         null,
                         "Event " + i,
                         null,
-                        Instant.now()
+                        now
                 ));
             }
         });
@@ -89,7 +90,7 @@ class HibernateQueryCountVerificationTest extends AbstractIntegrationTest {
         // 1. Naive query (lazy Resource + lazy User per row -> N+1 explosion)
         stats.clear();
         long naiveQueries = txTemplate.execute(status -> {
-            List<Booking> bookings = bookingRepository.findPendingApprovalsNaive(Instant.now());
+            List<Booking> bookings = bookingRepository.findPendingApprovalsNaive(now);
             for (Booking b : bookings) {
                 b.getResource().getCode();
                 b.getUser().getFullName();
@@ -100,7 +101,7 @@ class HibernateQueryCountVerificationTest extends AbstractIntegrationTest {
         // 2. Optimized JOIN FETCH query (constant query count regardless of N)
         stats.clear();
         long optimizedQueries = txTemplate.execute(status -> {
-            List<Booking> bookings = bookingRepository.findPendingApprovals(Instant.now());
+            List<Booking> bookings = bookingRepository.findPendingApprovals(now);
             for (Booking b : bookings) {
                 b.getResource().getCode();
                 b.getUser().getFullName();

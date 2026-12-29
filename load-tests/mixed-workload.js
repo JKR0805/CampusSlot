@@ -22,7 +22,7 @@ export function setup() {
     email: "admin@vnrvjiet.in", password: "Campus@123",
   }), { headers: { "Content-Type": "application/json" } });
   const token = login.json("accessToken");
-  const res = http.get(`${BASE_URL}/api/v1/resources?type=STUDY_ROOM&size=10`, {
+  const res = http.get(`${BASE_URL}/api/v1/resources?type=CLASSROOM&size=10`, {
     headers: { Authorization: `Bearer ${token}` },
   });
   return { token, roomIds: res.json("items").map((r) => r.id) };
@@ -35,7 +35,9 @@ export default function (data) {
     check(r, { "list ok": (x) => x.status === 200 });
   } else {
     const roomId = data.roomIds[__VU % data.roomIds.length];
-    const start = new Date(Date.now() + (5 + __VU) * 24 * 3600 * 1000 + __ITER * 7200 * 1000);
+    const d = new Date(Date.now() + (5 + __VU) * 24 * 3600 * 1000);
+    const hourOffset = (__ITER % 6); // 10:00..15:00 IST = 04:30..09:30 UTC
+    const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 4 + hourOffset, 30, 0, 0));
     const end = new Date(start.getTime() + 3600 * 1000);
     const hold = http.post(`${BASE_URL}/api/v1/bookings/holds`, JSON.stringify({
       resourceId: roomId, startTime: start.toISOString(), endTime: end.toISOString(),

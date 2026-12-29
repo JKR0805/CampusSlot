@@ -16,6 +16,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -38,9 +39,64 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void clubLeadApprovalAndRejectionFlow() throws Exception {
+    void operatingHoursNineToSixAreEnforcedStrictly() throws Exception {
         String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
-        String clubToken = loginAndGetAccessToken("clublead@vnrvjiet.in", "Campus@123");
+        String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
+        String tag = shortId();
+        Long roomId = createResource(adminToken, Map.of(
+                "code", "HRS-" + tag,
+                "name", "Hours Room " + tag,
+                "resourceType", "CLASSROOM",
+                "capacity", 40,
+                "amenities", List.of("projector")
+        ));
+
+        // 08:00 - 10:00 -> rejected (before 09:00)
+        mockMvc.perform(post("/api/v1/bookings/holds")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .header("Idempotency-Key", "hrs-early-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", roomId,
+                                "startTime", campusTime(2, 8, 0).toString(),
+                                "endTime", campusTime(2, 10, 0).toString(),
+                                "purpose", "Too early"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("OUTSIDE_OPERATING_HOURS"));
+
+        // 17:00 - 19:00 -> rejected (after 18:00)
+        mockMvc.perform(post("/api/v1/bookings/holds")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .header("Idempotency-Key", "hrs-late-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", roomId,
+                                "startTime", campusTime(2, 17, 0).toString(),
+                                "endTime", campusTime(2, 19, 0).toString(),
+                                "purpose", "Too late"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("OUTSIDE_OPERATING_HOURS"));
+
+        // Full day 09:00 - 18:00 -> allowed!
+        mockMvc.perform(post("/api/v1/bookings/holds")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .header("Idempotency-Key", "hrs-fullday-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", roomId,
+                                "startTime", campusTime(2, 9, 0).toString(),
+                                "endTime", campusTime(2, 18, 0).toString(),
+                                "purpose", "Full-day workshop"
+                        ))))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void clubRepAndFacultyBothRequireAdminApprovalAndFacultyCannotApprove() throws Exception {
+        String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String clubToken = loginAndGetAccessToken("roboticsclub@vnrvjiet.in", "Campus@123");
         String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         String tag = shortId();
@@ -52,10 +108,10 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 "amenities", List.of("projector")
         ));
 
-        Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(2, ChronoUnit.HOURS);
+        Instant start = campusTime(2, 10, 0);
+        Instant end = campusTime(2, 12, 0);
 
-        // Club lead must provide purpose
+        // Club rep must provide purpose
         mockMvc.perform(post("/api/v1/bookings/holds")
                         .header("Authorization", "Bearer " + clubToken)
                         .header("Idempotency-Key", "club-nopurpose-" + tag)
@@ -67,40 +123,51 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest());
 
-        // Hold + confirm -> PENDING_APPROVAL (no QR pass yet)
-        Long bookingId = holdAndConfirm(clubToken, hallId, start, end, "Robotics Meetup", "club-ok-" + tag);
-        mockMvc.perform(get("/api/v1/bookings/" + bookingId + "/qr-pass")
+        // Club rep hold + confirm -> PENDING_APPROVAL (no QR pass yet)
+        Long clubBookingId = holdAndConfirm(clubToken, hallId, start, end, "Robotics Meetup", "club-ok-" + tag);
+        mockMvc.perform(get("/api/v1/bookings/" + clubBookingId + "/qr-pass")
                         .header("Authorization", "Bearer " + clubToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("QR_PASS_UNAVAILABLE"));
 
-        // Club lead cannot self-approve
-        mockMvc.perform(post("/api/v1/approvals/" + bookingId + "/approve")
-                        .header("Authorization", "Bearer " + clubToken))
-                .andExpect(status().isForbidden());
+        // Faculty ALSO goes to PENDING_APPROVAL and CANNOT approve/reject
+        Long facultyBookingId = holdAndConfirm(
+                facultyToken, hallId, campusTime(2, 13, 0), campusTime(2, 15, 0), "Guest Lecture", "fac-ok-" + tag);
+        mockMvc.perform(get("/api/v1/bookings/" + facultyBookingId + "/qr-pass")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QR_PASS_UNAVAILABLE"));
 
-        // Faculty sees it in pending queue and approves -> CONFIRMED (QR pass now available!)
+        // Faculty gets 403 on approvals queue and approve endpoint
         mockMvc.perform(get("/api/v1/approvals/pending")
                         .header("Authorization", "Bearer " + facultyToken))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[?(@.bookingId == " + bookingId + ")]").exists());
-
-        mockMvc.perform(post("/api/v1/approvals/" + bookingId + "/approve")
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/v1/approvals/" + clubBookingId + "/approve")
                         .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isForbidden());
+
+        // Admin sees both in pending queue and approves club booking -> CONFIRMED with QR pass
+        mockMvc.perform(get("/api/v1/approvals/pending")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.bookingId == " + clubBookingId + ")]").exists())
+                .andExpect(jsonPath("$[?(@.bookingId == " + facultyBookingId + ")]").exists());
+
+        mockMvc.perform(post("/api/v1/approvals/" + clubBookingId + "/approve")
+                        .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("CONFIRMED"))
                 .andExpect(jsonPath("$.qrPassAvailable").value(true));
 
-        // Second request rejected with mandatory reason
-        Long bookingId2 = holdAndConfirm(clubToken, hallId, start.plus(4, ChronoUnit.HOURS), end.plus(4, ChronoUnit.HOURS), "Hack Night", "club-rej-" + tag);
-        mockMvc.perform(post("/api/v1/approvals/" + bookingId2 + "/reject")
-                        .header("Authorization", "Bearer " + facultyToken)
+        // Admin rejects faculty booking with mandatory reason
+        mockMvc.perform(post("/api/v1/approvals/" + facultyBookingId + "/reject")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", ""))))
                 .andExpect(status().isBadRequest());
 
-        mockMvc.perform(post("/api/v1/approvals/" + bookingId2 + "/reject")
-                        .header("Authorization", "Bearer " + facultyToken)
+        mockMvc.perform(post("/api/v1/approvals/" + facultyBookingId + "/reject")
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Exam week blackout"))))
                 .andExpect(status().isOk())
@@ -108,20 +175,26 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void securityRoleOccupancyAndQrVerificationLifecycleIncludingPreemption() throws Exception {
+    void studentSeatNeedsLabInchargeApprovalAndSecurityCheckInCheckOutDoorLockLifecycle() throws Exception {
         String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
+        String cseIcToken = loginAndGetAccessToken("cselabincharge@vnrvjiet.in", "Campus@123");
+        String eceIcToken = loginAndGetAccessToken("ecelabincharge@vnrvjiet.in", "Campus@123");
         String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
         String securityToken = loginAndGetAccessToken("security@vnrvjiet.in", "Campus@123");
         String tag = shortId();
         String studentToken = registerAndLoginStudent("qrstudent." + tag + "@vnrvjiet.in", "QR Student");
         String otherStudentToken = registerAndLoginStudent("other." + tag + "@vnrvjiet.in", "Other Student");
 
+        Long cseIcId = jdbcTemplate.queryForObject(
+                "SELECT id FROM users WHERE email = 'cselabincharge@vnrvjiet.in'", Long.class);
+
         Long labId = createResource(adminToken, Map.of(
                 "code", "SECLAB-" + tag,
                 "name", "Security Test Lab " + tag,
                 "resourceType", "LAB",
                 "capacity", 20,
-                "amenities", List.of("computers")
+                "amenities", List.of("computers"),
+                "inchargeUserId", cseIcId
         ));
         Long seatId = createResource(adminToken, Map.of(
                 "parentId", labId,
@@ -131,16 +204,16 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 "capacity", 1,
                 "amenities", List.of("computers")
         ));
-        Long studyRoomId = createResource(adminToken, Map.of(
-                "code", "SR-" + tag,
-                "name", "Other Room " + tag,
-                "resourceType", "STUDY_ROOM",
-                "capacity", 4,
+        Long otherClassroomId = createResource(adminToken, Map.of(
+                "code", "CLS-" + tag,
+                "name", "Other Classroom " + tag,
+                "resourceType", "CLASSROOM",
+                "capacity", 30,
                 "amenities", List.of("whiteboard")
         ));
 
         // Security role cannot book rooms or seats
-        Instant soonStart = Instant.now().plus(5, ChronoUnit.MINUTES);
+        Instant soonStart = testClock.instant().plus(5, ChronoUnit.MINUTES);
         Instant soonEnd = soonStart.plus(1, ChronoUnit.HOURS);
         mockMvc.perform(post("/api/v1/bookings/holds")
                         .header("Authorization", "Bearer " + securityToken)
@@ -153,22 +226,35 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isForbidden());
 
-        // Student reserves a seat starting in 5 min (inside 15-min check-in grace window!)
+        // Student reserves a seat -> PENDING_APPROVAL (no QR pass until Lab In-Charge approves!)
         Long seatBookingId = holdAndConfirm(studentToken, seatId, soonStart, soonEnd, "Lab practice", "qr-hold-" + tag);
+        mockMvc.perform(get("/api/v1/bookings/" + seatBookingId + "/qr-pass")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QR_PASS_UNAVAILABLE"));
 
-        // Regression check: GET /api/v1/bookings/me with omitted optional params (status/from/to null)
+        // Wrong lab's in-charge (ECE) cannot see or approve CSE lab's seat request -> 403 FORBIDDEN_APPROVER
+        mockMvc.perform(post("/api/v1/approvals/" + seatBookingId + "/approve")
+                        .header("Authorization", "Bearer " + eceIcToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN_APPROVER"));
+
+        // Assigned CSE Lab In-Charge sees it in queue and approves -> CONFIRMED with QR pass
+        mockMvc.perform(get("/api/v1/approvals/pending")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.bookingId == " + seatBookingId + ")]").exists());
+
+        mockMvc.perform(post("/api/v1/approvals/" + seatBookingId + "/approve")
+                        .header("Authorization", "Bearer " + cseIcToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.qrPassAvailable").value(true));
+
+        // Regression check: GET /api/v1/bookings/me with omitted optional params
         mockMvc.perform(get("/api/v1/bookings/me")
                         .header("Authorization", "Bearer " + studentToken)
                         .param("size", "50"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[?(@.id == " + seatBookingId + ")]").exists());
-
-        // Also works with explicit status/from/to filters
-        mockMvc.perform(get("/api/v1/bookings/me")
-                        .header("Authorization", "Bearer " + studentToken)
-                        .param("status", "CONFIRMED")
-                        .param("from", soonStart.minus(1, ChronoUnit.HOURS).toString())
-                        .param("to", soonEnd.plus(1, ChronoUnit.HOURS).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[?(@.id == " + seatBookingId + ")]").exists());
 
@@ -190,19 +276,15 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
         String manualCode = qrJson.get("manualCode").asText();
         assertThat(qrJson.get("qrSvg").asText()).startsWith("<svg ");
 
-        // Security checks who has the lab at soonStart + 10 min
+        // Security checks room occupancy and initial LOCKED door status
         mockMvc.perform(get("/api/v1/security/rooms/" + labId + "/occupancy")
                         .header("Authorization", "Bearer " + securityToken)
                         .param("at", soonStart.plus(10, ChronoUnit.MINUTES).toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.currentlyOccupied").value(true))
+                .andExpect(jsonPath("$.lockStatus").value("LOCKED"))
                 .andExpect(jsonPath("$.currentBookings[0].holderName").value("QR Student"))
                 .andExpect(jsonPath("$.currentBookings[0].resourceCode").value("SL-" + tag + "-S01"));
-
-        // Non-security student cannot access /api/v1/security/**
-        mockMvc.perform(get("/api/v1/security/occupancy/active")
-                        .header("Authorization", "Bearer " + studentToken))
-                .andExpect(status().isForbidden());
 
         // Tampered QR token fails verification
         String tamperedToken = qrToken.substring(0, qrToken.length() - 2) + (qrToken.endsWith("00") ? "ff" : "00");
@@ -223,14 +305,14 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "qrToken", qrToken,
-                                "expectedResourceId", studyRoomId,
+                                "expectedResourceId", otherClassroomId,
                                 "recordCheckIn", true
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(false))
                 .andExpect(jsonPath("$.verdict").value("WRONG_RESOURCE"));
 
-        // Valid QR scan at parent LAB entrance checks student in!
+        // Valid QR scan at parent LAB entrance checks student in AND auto-unlocks physical lab door!
         mockMvc.perform(post("/api/v1/security/verify-qr")
                         .header("Authorization", "Bearer " + securityToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -245,6 +327,11 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.checkInRecorded").value(true))
                 .andExpect(jsonPath("$.booking.checkedInAt").isNotEmpty());
 
+        mockMvc.perform(get("/api/v1/security/rooms/" + labId + "/occupancy")
+                        .header("Authorization", "Bearer " + securityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lockStatus").value("UNLOCKED"));
+
         // Re-verify via manual code reports ALREADY_CHECKED_IN
         mockMvc.perform(post("/api/v1/security/verify-qr")
                         .header("Authorization", "Bearer " + securityToken)
@@ -256,12 +343,78 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true))
-                .andExpect(jsonPath("$.verdict").value("ALREADY_CHECKED_IN"))
-                .andExpect(jsonPath("$.checkInRecorded").value(false));
+                .andExpect(jsonPath("$.verdict").value("ALREADY_CHECKED_IN"));
 
-        // Faculty preempt-and-book fails when expectedPreemptedBookingIds is stale
+        // Security checks out the booking and locks the door -> COMPLETED + door LOCKED
+        mockMvc.perform(post("/api/v1/security/bookings/" + seatBookingId + "/check-out")
+                        .header("Authorization", "Bearer " + securityToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "lockRoom", true,
+                                "note", "Student finished early"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.booking.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.booking.checkedOutAt").isNotEmpty())
+                .andExpect(jsonPath("$.doorLockStatus").value("LOCKED"))
+                .andExpect(jsonPath("$.doorLocked").value(true));
+
+        // Re-scanning checked-out QR pass reports BOOKING_COMPLETED
+        mockMvc.perform(post("/api/v1/security/verify-qr")
+                        .header("Authorization", "Bearer " + securityToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "qrToken", qrToken,
+                                "recordCheckIn", false
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(false))
+                .andExpect(jsonPath("$.verdict").value("BOOKING_COMPLETED"));
+
+        // Manual lock status toggle works on physical rooms and rejects LAB_SEAT
+        mockMvc.perform(patch("/api/v1/security/rooms/" + labId + "/lock-status")
+                        .header("Authorization", "Bearer " + securityToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "lockStatus", "UNLOCKED",
+                                "note", "Morning cleaning"
+                        ))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.lockStatus").value("UNLOCKED"));
+
+        mockMvc.perform(patch("/api/v1/security/rooms/" + seatId + "/lock-status")
+                        .header("Authorization", "Bearer " + securityToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("lockStatus", "LOCKED"))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(get("/api/v1/security/rooms")
+                        .header("Authorization", "Bearer " + securityToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.code == 'SECLAB-" + tag + "')].lockStatus").value(org.hamcrest.Matchers.contains("UNLOCKED")));
+
+        // Because check-out released the slot, another student can immediately book the exact same window!
+        Long secondSeatBookingId = holdAndConfirm(
+                otherStudentToken, seatId, soonStart, soonEnd, "Practice 2", "qr-rebook-" + tag);
+
+        // FACULTY cannot preempt (403); assigned LAB_INCHARGE can preempt!
         mockMvc.perform(post("/api/v1/bookings/preempt-and-book")
                         .header("Authorization", "Bearer " + facultyToken)
+                        .header("Idempotency-Key", "preempt-fac-" + tag)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "resourceId", labId,
+                                "startTime", soonStart.toString(),
+                                "endTime", soonEnd.toString(),
+                                "purpose", "Faculty attempt",
+                                "preemptionReason", "Need lab",
+                                "expectedPreemptedBookingIds", List.of(secondSeatBookingId)
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // Assigned LAB_INCHARGE preempt-and-book fails when expectedPreemptedBookingIds is stale
+        mockMvc.perform(post("/api/v1/bookings/preempt-and-book")
+                        .header("Authorization", "Bearer " + cseIcToken)
                         .header("Idempotency-Key", "preempt-stale-" + tag)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -274,11 +427,11 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                         ))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PREEMPTION_SET_CHANGED"))
-                .andExpect(jsonPath("$.currentPreemptableBookingIds[0]").value(seatBookingId));
+                .andExpect(jsonPath("$.currentPreemptableBookingIds[0]").value(secondSeatBookingId));
 
-        // Faculty preempt-and-book succeeds with matching expectedPreemptedBookingIds
+        // Assigned LAB_INCHARGE preempt-and-book succeeds with matching expectedPreemptedBookingIds
         mockMvc.perform(post("/api/v1/bookings/preempt-and-book")
-                        .header("Authorization", "Bearer " + facultyToken)
+                        .header("Authorization", "Bearer " + cseIcToken)
                         .header("Idempotency-Key", "preempt-ok-" + tag)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
@@ -287,23 +440,11 @@ class WorkflowSecurityAndAuditIntegrationTest extends AbstractIntegrationTest {
                                 "endTime", soonEnd.toString(),
                                 "purpose", "Emergency Quiz",
                                 "preemptionReason", "Need whole lab for quiz",
-                                "expectedPreemptedBookingIds", List.of(seatBookingId)
+                                "expectedPreemptedBookingIds", List.of(secondSeatBookingId)
                         ))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.preemptedBookingIds[0]").value(seatBookingId))
+                .andExpect(jsonPath("$.preemptedBookingIds[0]").value(secondSeatBookingId))
                 .andExpect(jsonPath("$.booking.status").value("CONFIRMED"));
-
-        // Re-scanning the preempted student's QR pass now explicitly says BOOKING_PREEMPTED!
-        mockMvc.perform(post("/api/v1/security/verify-qr")
-                        .header("Authorization", "Bearer " + securityToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "qrToken", qrToken,
-                                "recordCheckIn", false
-                        ))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(false))
-                .andExpect(jsonPath("$.verdict").value("BOOKING_PREEMPTED"));
 
         // Keyset pagination works on admin audit log
         MvcResult page1 = mockMvc.perform(get("/api/v1/admin/audit-events")

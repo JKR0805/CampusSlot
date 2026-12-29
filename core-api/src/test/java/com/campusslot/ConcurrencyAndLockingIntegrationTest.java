@@ -44,8 +44,8 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
             studentTokens.add(registerAndLoginStudent("race50." + batch + "." + i + "@vnrvjiet.in", "Racer " + i));
         }
 
-        Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(1, ChronoUnit.HOURS);
+        Instant start = campusTime(2, 10, 0);
+        Instant end = campusTime(2, 11, 0);
 
         CountDownLatch ready = new CountDownLatch(threadCount);
         CountDownLatch go = new CountDownLatch(1);
@@ -119,8 +119,8 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
             studentTokens.add(registerAndLoginStudent("labrace." + tag + "." + i + "@vnrvjiet.in", "Student " + i));
         }
 
-        Instant start = Instant.now().plus(3, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(1, ChronoUnit.HOURS);
+        Instant start = campusTime(3, 11, 0);
+        Instant end = campusTime(3, 12, 0);
 
         CountDownLatch ready = new CountDownLatch(studentCount + facultyCount);
         CountDownLatch go = new CountDownLatch(1);
@@ -142,7 +142,8 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
                                         .content(objectMapper.writeValueAsString(Map.of(
                                                 "resourceId", labId,
                                                 "startTime", start.toString(),
-                                                "endTime", end.toString()
+                                                "endTime", end.toString(),
+                                                "purpose", "Lab practical"
                                         ))))
                                 .andReturn();
                         labResults.add(res.getResponse().getStatus());
@@ -206,13 +207,14 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
         String tag = shortId();
         String studentToken = registerAndLoginStudent("quota." + tag + "@vnrvjiet.in", "Quota Student");
 
+        Long labId = createLab(adminToken, "QLAB-" + tag);
         List<Long> roomIds = new ArrayList<>();
         for (int i = 0; i < 6; i++) {
-            roomIds.add(createStudyRoom(adminToken, "QRM-" + tag + "-" + i));
+            roomIds.add(createSeat(adminToken, labId, "QS-" + tag + "-" + i));
         }
 
-        Instant start = Instant.now().plus(4, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(1, ChronoUnit.HOURS);
+        Instant start = campusTime(4, 14, 0);
+        Instant end = campusTime(4, 15, 0);
 
         CountDownLatch ready = new CountDownLatch(roomIds.size());
         CountDownLatch go = new CountDownLatch(1);
@@ -258,11 +260,12 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
     void concurrentDuplicateIdempotencyKeysReturnIdenticalResponseAndPayloadMismatchReturns422() throws Exception {
         String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         String tag = shortId();
-        Long roomId = createStudyRoom(adminToken, "IDEMP-" + tag);
+        Long labId = createLab(adminToken, "IDEMPLAB-" + tag);
+        Long roomId = createSeat(adminToken, labId, "IDEMP-" + tag);
         String studentToken = registerAndLoginStudent("idemp." + tag + "@vnrvjiet.in", "Idemp Student");
 
-        Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(1, ChronoUnit.HOURS);
+        Instant start = campusTime(2, 11, 0);
+        Instant end = campusTime(2, 12, 0);
         String sharedKey = "same-key-" + tag;
         String payload = objectMapper.writeValueAsString(Map.of(
                 "resourceId", roomId,
@@ -331,11 +334,12 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
     void expiredHoldCannotBeConfirmedAndSweeperAuditsExpiryOnce() throws Exception {
         String adminToken = loginAndGetAccessToken("admin@vnrvjiet.in", "Campus@123");
         String tag = shortId();
-        Long roomId = createStudyRoom(adminToken, "EXP-" + tag);
+        Long labId = createLab(adminToken, "EXPLAB-" + tag);
+        Long roomId = createSeat(adminToken, labId, "EXP-" + tag);
         String studentToken = registerAndLoginStudent("exp." + tag + "@vnrvjiet.in", "Expiry Student");
 
-        Instant start = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MINUTES);
-        Instant end = start.plus(1, ChronoUnit.HOURS);
+        Instant start = campusTime(2, 14, 0);
+        Instant end = campusTime(2, 15, 0);
 
         MvcResult holdRes = mockMvc.perform(post("/api/v1/bookings/holds")
                         .header("Authorization", "Bearer " + studentToken)
@@ -353,7 +357,7 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
         // Force hold expiry in DB via migrator/superuser container connection is not needed since campus_app has UPDATE on bookings
         jdbcTemplate.update(
                 "UPDATE bookings SET hold_expires_at = ? WHERE id = ?",
-                Timestamp.from(Instant.now().minus(1, ChronoUnit.MINUTES)),
+                Timestamp.from(testClock.instant().minus(1, ChronoUnit.MINUTES)),
                 bookingId
         );
 
@@ -401,22 +405,6 @@ class ConcurrencyAndLockingIntegrationTest extends AbstractIntegrationTest {
                                 "resourceType", "LAB_SEAT",
                                 "capacity", 1,
                                 "amenities", List.of("computers")
-                        ))))
-                .andExpect(status().isCreated())
-                .andReturn();
-        return objectMapper.readTree(res.getResponse().getContentAsString()).get("id").asLong();
-    }
-
-    private Long createStudyRoom(String adminToken, String code) throws Exception {
-        MvcResult res = mockMvc.perform(post("/api/v1/admin/resources")
-                        .header("Authorization", "Bearer " + adminToken)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "code", code,
-                                "name", "Study Room " + code,
-                                "resourceType", "STUDY_ROOM",
-                                "capacity", 6,
-                                "amenities", List.of("whiteboard")
                         ))))
                 .andExpect(status().isCreated())
                 .andReturn();
