@@ -1,35 +1,128 @@
-name: CI
+name: CI/CD
 
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   core-api-tests:
+    name: Java 21 Build, Flyway & Testcontainers Suite
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: core-api
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
-      - name: Run Maven Testcontainers suite
+          problem-matcher: true
+
+      - name: Run unit, WireMock, N+1, E2E lifecycle, and PostgreSQL 16 race tests
         run: chmod +x mvnw && ./mvnw -B test
 
   ai-parser-tests:
+    name: Python 3.12 Query Parser Lint & Pytest
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ai-parser
     steps:
       - uses: actions/checkout@v4
+
       - uses: astral-sh/setup-uv@v4
         with:
           python-version: "3.12"
-      - name: Sync dependencies and run Pytest
-        run: uv sync && uv run pytest -v
+
+      - name: Sync dependencies
+        run: uv sync
+
+      - name: Lint with Ruff
+        run: uv run ruff check .
+
+      - name: Run golden query-parser test suite
+        run: uv run pytest -v
+
+  docker-build-and-validate:
+    name: Container Builds & Docker Compose Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        env:
+          POSTGRES_PASSWORD: ci_dummy_postgres_password
+          CAMPUS_MIGRATOR_PASSWORD: ci_dummy_migrator_password
+          CAMPUS_APP_PASSWORD: ci_dummy_app_password
+          JWT_SECRET: ci_dummy_jwt_secret_minimum_32_bytes_required_for_validation
+          AI_PARSER_INTERNAL_TOKEN: ci_dummy_internal_token
+        run: docker compose config --quiet
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build core-api image (Buildx cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./core-api
+          push: false
+          load: false
+          cache-from: type=gha,scope=core-api
+          cache-to: type=gha,mode=max,scope=core-api
+
+      - name: Build ai-parser image (Buildx cache)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./ai-parser
+          push: false
+          load: false
+          cache-from: type=gha,scope=ai-parser
+          cache-to: type=gha,mode=max,scope=ai-parser
+
+  deploy-demo:
+    name: Gated Public Demo Deploy & Readiness Smoke Test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [core-api-tests, ai-parser-tests, docker-build-and-validate]
+    runs-on: ubuntu-latest
+    environment: demo
+    steps:
+      - name: Trigger demo deployment webhook (if configured)
+        env:
+          DEPLOY_WEBHOOK: ${{ secrets.DEMO_DEPLOY_WEBHOOK_URL }}
+        run: |
+          if [ -z "$DEPLOY_WEBHOOK" ]; then
+            echo "DEMO_DEPLOY_WEBHOOK_URL not configured; skipping remote deploy trigger."
+            exit 0
+          fi
+          curl -fsS -X POST "$DEPLOY_WEBHOOK"
+
+      - name: Post-deploy readiness & UI smoke test
+        env:
+          DEMO_BASE_URL: ${{ vars.DEMO_BASE_URL }}
+        run: |
+          if [ -z "$DEMO_BASE_URL" ]; then
+            echo "DEMO_BASE_URL not configured; skipping remote smoke test."
+            exit 0
+          fi
+          echo "Polling ${DEMO_BASE_URL}/actuator/health/readiness ..."
+          for i in $(seq 1 30); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${DEMO_BASE_URL}/actuator/health/readiness" || true)
+            if [ "$STATUS" = "200" ]; then
+              echo "Readiness check passed (HTTP 200)."
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              echo "Readiness check failed after 30 attempts (last status: $STATUS)"
+              exit 1
+            fi
+            sleep 5
+          done
+          curl -fsS "${DEMO_BASE_URL}/" | grep -q "CampusSlot"
+          echo "Web UI smoke check passed."
