@@ -14,26 +14,26 @@ See [docs/PLAN.md](docs/PLAN.md) for the design specification, [docs/DEPLOYMENT.
 
 ```mermaid
 flowchart LR
-    subgraph Client["Web Client (Mobile-First)"]
-        UI["Vanilla HTML/CSS/JS<br/>nginx:1.27-alpine (:3000)<br/>Rate Limit + X-Request-Id"]
+    subgraph Client["Web Client - Mobile-First"]
+        UI["Vanilla HTML, CSS, JS - nginx 1.27 on port 3000"]
     end
 
     subgraph Runtime["Docker Internal Network"]
-        API["core-api<br/>Java 21 / Spring Boot 3.3 (:8080)<br/>Bucket4j + JWT + Actuator Probes"]
-        AI["ai-parser<br/>Python 3.12 / FastAPI (:8000)<br/>X-Internal-Token + Graceful SIGTERM"]
-        DB[("PostgreSQL 16.6 (btree_gist)<br/>EXCLUDE USING gist + FOR UPDATE<br/>campus_migrator vs campus_app")]
+        API["core-api - Java 21, Spring Boot 3.3 on port 8080"]
+        AI["ai-parser - Python 3.12, FastAPI on port 8000"]
+        DB[("PostgreSQL 16.6 - btree_gist and FOR UPDATE")]
     end
 
     subgraph CICD["GitHub Actions CI/CD"]
-        J1["Java 21 + Testcontainers<br/>50-thread race, N+1, WireMock, E2E"]
-        J2["Python 3.12<br/>Ruff + 24 Golden Parser Tests"]
-        J3["Buildx Image Builds<br/>+ Compose Validation"]
-        DEP["Gated main Deploy<br/>+ /actuator/health/readiness Smoke"]
+        J1["Java 21 and Testcontainers Suite"]
+        J2["Python 3.12 Ruff and 24 Golden Tests"]
+        J3["Docker Buildx and Compose Config"]
+        DEP["Gated main Deploy and Readiness Smoke"]
     end
 
-    UI -->|"/api/*, /actuator/health"| API
-    API -->|"HTTP/1.1 <= 2s timeout<br/>fallback -> keyword search"| AI
-    API -->|"Transactional DML + Audit"| DB
+    UI -->|"/api and /actuator/health"| API
+    API -->|"HTTP/1.1 2s timeout with keyword fallback"| AI
+    API -->|"Transactional DML and Append-Only Audit"| DB
     J1 --> DEP
     J2 --> DEP
     J3 --> DEP
@@ -47,34 +47,34 @@ flowchart LR
 erDiagram
     USERS ||--o{ BOOKINGS : creates
     USERS ||--o{ REFRESH_TOKENS : owns
-    USERS ||--o{ RESOURCES : "incharge_user_id (LAB only)"
-    RESOURCES ||--o{ RESOURCES : "parent_id (LAB -> LAB_SEAT)"
-    RESOURCES ||--o{ BOOKINGS : "resource_id (GiST no-overlap)"
-    BOOKINGS ||--o{ AUDIT_EVENTS : "append-only ledger (42501)"
+    USERS ||--o{ RESOURCES : manages_lab
+    RESOURCES ||--o{ RESOURCES : lab_to_seat_parent
+    RESOURCES ||--o{ BOOKINGS : booked_with_gist_exclusion
+    BOOKINGS ||--o{ AUDIT_EVENTS : immutable_ledger
     USERS ||--o{ IDEMPOTENCY_KEYS : scopes
 
     USERS {
         bigint id PK
         varchar email UK
-        varchar role "STUDENT|CLUB_REP|FACULTY|LAB_INCHARGE|SECURITY|ADMIN"
+        varchar role "STUDENT, CLUB_REP, FACULTY, LAB_INCHARGE, SECURITY, ADMIN"
         boolean active
     }
     RESOURCES {
         bigint id PK
-        bigint parent_id FK "Composite FK -> LAB only"
+        bigint parent_id FK "Composite FK to LAB only"
         varchar code UK
-        varchar resource_type "CLASSROOM|LAB|SEMINAR_HALL|LAB_SEAT"
+        varchar resource_type "CLASSROOM, LAB, SEMINAR_HALL, LAB_SEAT"
         bigint incharge_user_id FK
-        varchar lock_status "LOCKED|UNLOCKED"
-        text[] amenities
+        varchar lock_status "LOCKED or UNLOCKED"
+        text_array amenities
     }
     BOOKINGS {
         bigint id PK
-        bigint resource_id FK "EXCLUDE USING gist (resource_id, tstzrange)"
+        bigint resource_id FK "EXCLUDE USING gist on resource_id and tstzrange"
         bigint user_id FK
         timestamptz start_time
         timestamptz end_time
-        varchar status "HELD|PENDING_APPROVAL|CONFIRMED|COMPLETED|..."
+        varchar status "HELD, PENDING_APPROVAL, CONFIRMED, COMPLETED, CANCELLED"
         uuid qr_nonce "HMAC-SHA256 pass nonce"
         timestamptz checked_in_at
         timestamptz checked_out_at
