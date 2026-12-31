@@ -79,6 +79,7 @@ services:
       - ./web-client/index.html:/usr/share/nginx/html/index.html:ro
       - ./web-client/styles.css:/usr/share/nginx/html/styles.css:ro
       - ./web-client/app.js:/usr/share/nginx/html/app.js:ro
+      - ./web-client/favicon.svg:/usr/share/nginx/html/favicon.svg:ro
     networks:
       - internal
 
