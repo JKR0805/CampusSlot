@@ -25,6 +25,12 @@ services:
     restart: unless-stopped
     environment:
       INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:?AI_PARSER_INTERNAL_TOKEN must be set in .env}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-openai/gpt-4o-mini}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      OPENROUTER_TIMEOUT_SECONDS: ${OPENROUTER_TIMEOUT_SECONDS:-1.5}
+      OPENROUTER_SITE_URL: ${OPENROUTER_SITE_URL:-}
+      OPENROUTER_APP_NAME: ${OPENROUTER_APP_NAME:-CampusSlot AI Query Parser}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
       interval: 5s
@@ -56,6 +62,7 @@ services:
       JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-false}
       AI_PARSER_BASE_URL: http://ai-parser:8000
       AI_PARSER_INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:?AI_PARSER_INTERNAL_TOKEN must be set in .env}
+      AI_PARSER_TIMEOUT_MS: ${AI_PARSER_TIMEOUT_MS:-2000}
       SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q UP"]

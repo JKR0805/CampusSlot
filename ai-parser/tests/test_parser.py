@@ -13,6 +13,7 @@ REF_MONDAY = "2026-12-28T10:00:00+05:30"
 @pytest.fixture(autouse=True)
 def set_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INTERNAL_TOKEN", TOKEN)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
 
 
 @pytest.fixture
