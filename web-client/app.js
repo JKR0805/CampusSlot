@@ -1803,5 +1803,20 @@ async function loadAuditEvents(reset) {
   $("loadMoreAuditBtn").classList.toggle("hidden", !auditNextBeforeId);
 }
 
-// Attempt silent refresh on load
+async function loadRuntimeBanner() {
+  try {
+    const res = await fetch("/api/v1/public/runtime");
+    if (!res.ok) return;
+    const info = await res.json();
+    const banner = $("demoBanner");
+    if (banner && info.demoMode) {
+      const hrs = info.demoResetIntervalHours || 12;
+      banner.textContent = `Public Demo Environment: seeded data resets automatically every ${hrs} hours`;
+      banner.classList.remove("hidden");
+    }
+  } catch { /* ignore if offline */ }
+}
+
+// Load demo banner state and attempt silent refresh on load
+loadRuntimeBanner();
 tryRefresh();
