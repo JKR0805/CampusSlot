@@ -1,15 +1,22 @@
 server:
   port: 8080
+  shutdown: graceful
   error:
     include-message: never
 
 spring:
   application:
     name: campusslot-core-api
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  servlet:
+    multipart:
+      max-file-size: 1MB
+      max-request-size: 1MB
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/campusslot}
     username: ${SPRING_DATASOURCE_USERNAME:campus_app}
-    password: ${SPRING_DATASOURCE_PASSWORD:app_dev_secret}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     hikari:
       maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
       minimum-idle: 2
@@ -18,7 +25,7 @@ spring:
     enabled: true
     url: ${SPRING_FLYWAY_URL:${spring.datasource.url}}
     user: ${SPRING_FLYWAY_USER:campus_migrator}
-    password: ${SPRING_FLYWAY_PASSWORD:migrator_dev_secret}
+    password: ${SPRING_FLYWAY_PASSWORD:}
     locations: classpath:db/migration
   jpa:
     open-in-view: false
@@ -40,28 +47,46 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health
   endpoint:
     health:
       show-details: never
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
+      status:
+        order: DOWN,OUT_OF_SERVICE,DEGRADED,UP,UNKNOWN
+        http-mapping:
+          DEGRADED: 200
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
 
 springdoc:
   swagger-ui:
     path: /swagger-ui.html
+    enabled: ${SWAGGER_ENABLED:true}
   api-docs:
     path: /v3/api-docs
+    enabled: ${SWAGGER_ENABLED:true}
 
 campusslot:
   timezone: ${CAMPUSSLOT_TIMEZONE:Asia/Kolkata}
   allowed-email-domains: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:vnrvjiet.in}
   jwt:
-    secret: ${JWT_SECRET:campusslot_dev_jwt_secret_key_change_in_prod_32bytes_min}
+    secret: ${JWT_SECRET:}
     access-token-ttl-minutes: 15
     refresh-token-ttl-days: 7
     cookie-secure: ${JWT_COOKIE_SECURE:false}
   ai-parser:
     base-url: ${AI_PARSER_BASE_URL:http://localhost:8000}
-    internal-token: ${AI_PARSER_INTERNAL_TOKEN:campusslot_internal_dev_token}
+    internal-token: ${AI_PARSER_INTERNAL_TOKEN:}
     timeout-ms: ${AI_PARSER_TIMEOUT_MS:2000}
   holds:
     ttl-minutes: 5
@@ -83,3 +108,11 @@ campusslot:
     max-semester-days: 366
   security:
     check-in-grace-minutes: 15
+  rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    auth-per-minute: ${RATE_LIMIT_AUTH_PER_MIN:20}
+    booking-per-minute: ${RATE_LIMIT_BOOKING_PER_MIN:30}
+    smart-search-per-minute: ${RATE_LIMIT_SMART_SEARCH_PER_MIN:25}
+    timetable-per-minute: ${RATE_LIMIT_TIMETABLE_PER_MIN:5}
+  demo:
+    reset-interval-ms: ${DEMO_RESET_INTERVAL_MS:43200000}

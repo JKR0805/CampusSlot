@@ -19,14 +19,6 @@ UPDATE users SET role = 'CLUB_REP' WHERE role = 'CLUB_LEAD';
 ALTER TABLE users ADD CONSTRAINT users_role_chk
     CHECK (role IN ('STUDENT', 'CLUB_REP', 'FACULTY', 'LAB_INCHARGE', 'SECURITY', 'ADMIN'));
 
--- Default password for seeded demo accounts: Campus@123
-INSERT INTO users (email, password_hash, full_name, role, department)
-VALUES
-    ('roboticsclub@vnrvjiet.in',  '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Robotics Club',  'CLUB_REP',     'Student Clubs'),
-    ('cselabincharge@vnrvjiet.in', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Suresh Reddy',   'LAB_INCHARGE', 'Computer Science'),
-    ('ecelabincharge@vnrvjiet.in', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Kavitha Rao',    'LAB_INCHARGE', 'Electronics')
-ON CONFLICT ((lower(email))) DO NOTHING;
-
 -- audit_events is append-only: only widen the allowed actor roles (historical CLUB_LEAD rows stay valid)
 ALTER TABLE audit_events DROP CONSTRAINT audit_actor_role_chk;
 ALTER TABLE audit_events ADD CONSTRAINT audit_actor_role_chk

@@ -1,9 +1,11 @@
 package com.campusslot.ai;
 
 import com.campusslot.common.CampusSlotProperties;
+import com.campusslot.common.RequestCorrelationFilter;
 import com.campusslot.resource.AmenityVocabulary;
 import com.campusslot.resource.ResourceType;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -69,10 +71,15 @@ public class AiParserClient {
                 referenceDatetime.toString(),
                 timezone
         );
-        RawParseSearchResponse raw = restClient.post()
+        String requestId = MDC.get(RequestCorrelationFilter.MDC_KEY);
+        RestClient.RequestBodySpec req = restClient.post()
                 .uri("/v1/parse-search")
                 .header("X-Internal-Token", internalToken)
-                .contentType(MediaType.APPLICATION_JSON)
+                .contentType(MediaType.APPLICATION_JSON);
+        if (requestId != null && !requestId.isBlank()) {
+            req = req.header(RequestCorrelationFilter.HEADER_NAME, requestId);
+        }
+        RawParseSearchResponse raw = req
                 .body(payload)
                 .retrieve()
                 .body(RawParseSearchResponse.class);

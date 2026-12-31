@@ -14,8 +14,3 @@ ALTER TABLE bookings
     ADD COLUMN checked_in_by BIGINT NULL REFERENCES users (id);
 
 CREATE INDEX bookings_qr_nonce_idx ON bookings (qr_nonce) WHERE qr_nonce IS NOT NULL;
-
--- Seed demo SECURITY account (password: Campus@123)
-INSERT INTO users (email, password_hash, full_name, role, department)
-VALUES ('security@vnrvjiet.in', '$2b$10$nxdkv.XaLyMp2Uo8L9Cew.abOMc3dS7zHd8NXi0G0YaJ78HLvvbTG', 'Vikram Singh', 'SECURITY', 'Campus Security')
-ON CONFLICT ((lower(email))) DO NOTHING;

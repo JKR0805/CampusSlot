@@ -16,6 +16,8 @@ import com.campusslot.resource.ResourceType;
 import com.campusslot.resource.RolePermissions;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -38,6 +40,8 @@ import java.util.stream.Collectors;
 
 @Service
 public class BookingService {
+
+    private static final Logger log = LoggerFactory.getLogger(BookingService.class);
 
     private final BookingRepository bookingRepository;
     private final ResourceRepository resourceRepository;
@@ -137,7 +141,12 @@ public class BookingService {
 
         // Global Lock Order Step 2: Lock hierarchy root (parent LAB for LAB_SEAT, otherwise resource itself)
         Long lockTargetId = target.getLockTargetId();
+        long lockStartNs = System.nanoTime();
         resourceRepository.findAllByIdInOrderByIdAscForUpdate(List.of(lockTargetId));
+        long lockWaitMs = (System.nanoTime() - lockStartNs) / 1_000_000L;
+        if (lockWaitMs >= 50L) {
+            log.info("parent_lock_wait resourceId={} lockTargetId={} waitMs={}", target.getId(), lockTargetId, lockWaitMs);
+        }
 
         // Re-fetch active state after acquiring lock
         Resource lockedTarget = resourceRepository.findByIdWithParent(target.getId())
@@ -153,6 +162,8 @@ public class BookingService {
         // Step B / C / D: Check active overlapping bookings across hierarchy
         List<OverlapRow> overlaps = findActiveOverlaps(lockedTarget, request.startTime(), request.endTime(), false);
         if (!overlaps.isEmpty()) {
+            log.info("booking_conflict resourceCode={} callerRole={} overlapCount={}",
+                    lockedTarget.getCode(), caller.role(), overlaps.size());
             throw buildConflictException(caller.role(), lockedTarget, overlaps);
         }
 

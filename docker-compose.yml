@@ -1,13 +1,13 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16.6-alpine
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-campusslot}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres_dev_secret}
-      CAMPUS_MIGRATOR_PASSWORD: ${CAMPUS_MIGRATOR_PASSWORD:-migrator_dev_secret}
-      CAMPUS_APP_PASSWORD: ${CAMPUS_APP_PASSWORD:-app_dev_secret}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      CAMPUS_MIGRATOR_PASSWORD: ${CAMPUS_MIGRATOR_PASSWORD:?CAMPUS_MIGRATOR_PASSWORD must be set in .env}
+      CAMPUS_APP_PASSWORD: ${CAMPUS_APP_PASSWORD:?CAMPUS_APP_PASSWORD must be set in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init:/docker-entrypoint-initdb.d:ro
@@ -24,7 +24,7 @@ services:
       context: ./ai-parser
     restart: unless-stopped
     environment:
-      INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:-campusslot_internal_dev_token}
+      INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:?AI_PARSER_INTERNAL_TOKEN must be set in .env}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
       interval: 5s
@@ -43,20 +43,22 @@ services:
       ai-parser:
         condition: service_healthy
     environment:
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-demo}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-campusslot}
       SPRING_DATASOURCE_USERNAME: campus_app
-      SPRING_DATASOURCE_PASSWORD: ${CAMPUS_APP_PASSWORD:-app_dev_secret}
+      SPRING_DATASOURCE_PASSWORD: ${CAMPUS_APP_PASSWORD:?CAMPUS_APP_PASSWORD must be set in .env}
       SPRING_FLYWAY_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-campusslot}
       SPRING_FLYWAY_USER: campus_migrator
-      SPRING_FLYWAY_PASSWORD: ${CAMPUS_MIGRATOR_PASSWORD:-migrator_dev_secret}
+      SPRING_FLYWAY_PASSWORD: ${CAMPUS_MIGRATOR_PASSWORD:?CAMPUS_MIGRATOR_PASSWORD must be set in .env}
       CAMPUSSLOT_TIMEZONE: ${CAMPUSSLOT_TIMEZONE:-Asia/Kolkata}
       CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS: ${CAMPUSSLOT_ALLOWED_EMAIL_DOMAINS:-vnrvjiet.in}
-      JWT_SECRET: ${JWT_SECRET:-campusslot_dev_jwt_secret_key_change_in_prod_32bytes_min}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set in .env (min 32 bytes)}
       JWT_COOKIE_SECURE: ${JWT_COOKIE_SECURE:-false}
       AI_PARSER_BASE_URL: http://ai-parser:8000
-      AI_PARSER_INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:-campusslot_internal_dev_token}
+      AI_PARSER_INTERNAL_TOKEN: ${AI_PARSER_INTERNAL_TOKEN:?AI_PARSER_INTERNAL_TOKEN must be set in .env}
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-true}
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health/readiness | grep -q UP"]
       interval: 10s
       timeout: 5s
       retries: 20

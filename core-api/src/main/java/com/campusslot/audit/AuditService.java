@@ -1,5 +1,7 @@
 package com.campusslot.audit;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -9,6 +11,8 @@ import java.util.Map;
 
 @Service
 public class AuditService {
+
+    private static final Logger log = LoggerFactory.getLogger(AuditService.class);
 
     private final AuditEventRepository repository;
     private final Clock clock;
@@ -44,7 +48,10 @@ public class AuditService {
                 metadata,
                 clock.instant()
         );
-        return repository.save(event);
+        AuditEvent saved = repository.save(event);
+        log.info("audit_event_recorded action={} actorRole={} bookingId={} fromStatus={} toStatus={}",
+                action, actorRole, bookingId, fromStatus, toStatus);
+        return saved;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)

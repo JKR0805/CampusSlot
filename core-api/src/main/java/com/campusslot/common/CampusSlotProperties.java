@@ -15,7 +15,9 @@ public record CampusSlotProperties(
         GeneralRules generalRules,
         Timetable timetable,
         Security security,
-        OperatingHours operatingHours
+        OperatingHours operatingHours,
+        RateLimit rateLimit,
+        Demo demo
 ) {
     public record Jwt(
             String secret,
@@ -60,5 +62,17 @@ public record CampusSlotProperties(
 
     public record Security(
             int checkInGraceMinutes
+    ) {}
+
+    public record RateLimit(
+            boolean enabled,
+            int authPerMinute,
+            int bookingPerMinute,
+            int smartSearchPerMinute,
+            int timetablePerMinute
+    ) {}
+
+    public record Demo(
+            long resetIntervalMs
     ) {}
 }

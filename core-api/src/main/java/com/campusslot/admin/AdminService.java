@@ -15,6 +15,7 @@ import com.campusslot.booking.BookingStatus;
 import com.campusslot.common.ApiErrorException;
 import com.campusslot.common.CampusSlotProperties;
 import com.campusslot.common.ErrorCode;
+import com.campusslot.demo.DemoGuardrails;
 import com.campusslot.resource.AmenityVocabulary;
 import com.campusslot.resource.LockStatus;
 import com.campusslot.resource.Resource;
@@ -50,6 +51,7 @@ public class AdminService {
     private final PasswordEncoder passwordEncoder;
     private final CampusSlotProperties properties;
     private final AuditService auditService;
+    private final DemoGuardrails demoGuardrails;
     private final NamedParameterJdbcTemplate jdbc;
     private final Clock clock;
 
@@ -62,6 +64,7 @@ public class AdminService {
             PasswordEncoder passwordEncoder,
             CampusSlotProperties properties,
             AuditService auditService,
+            DemoGuardrails demoGuardrails,
             NamedParameterJdbcTemplate jdbc,
             Clock clock
     ) {
@@ -73,6 +76,7 @@ public class AdminService {
         this.passwordEncoder = passwordEncoder;
         this.properties = properties;
         this.auditService = auditService;
+        this.demoGuardrails = demoGuardrails;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -155,6 +159,13 @@ public class AdminService {
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "User not found"));
 
         Role oldRole = target.getRole();
+        if (demoGuardrails.isProtectedDemoAccount(target.getEmail()) && oldRole != newRole) {
+            throw new ApiErrorException(
+                    HttpStatus.FORBIDDEN,
+                    ErrorCode.FORBIDDEN,
+                    "Seeded demo account roles cannot be modified in public demo mode"
+            );
+        }
         if (oldRole == Role.ADMIN && newRole != Role.ADMIN && target.isActive()) {
             long activeAdmins = userRepository.countByRoleAndActiveTrue(Role.ADMIN);
             if (activeAdmins <= 1) {
@@ -185,6 +196,13 @@ public class AdminService {
                 .orElseThrow(() -> new ApiErrorException(HttpStatus.NOT_FOUND, ErrorCode.NOT_FOUND, "User not found"));
 
         boolean oldActive = target.isActive();
+        if (!active && demoGuardrails.isProtectedDemoAccount(target.getEmail())) {
+            throw new ApiErrorException(
+                    HttpStatus.FORBIDDEN,
+                    ErrorCode.FORBIDDEN,
+                    "Seeded demo accounts cannot be deactivated in public demo mode"
+            );
+        }
         if (oldActive && !active && target.getRole() == Role.ADMIN) {
             long activeAdmins = userRepository.countByRoleAndActiveTrue(Role.ADMIN);
             if (activeAdmins <= 1) {
@@ -370,6 +388,13 @@ public class AdminService {
 
         String action = "RESOURCE_UPDATED";
         if (Boolean.FALSE.equals(request.active()) && resource.isActive()) {
+            if (demoGuardrails.isProtectedDemoResource(resource.getCode())) {
+                throw new ApiErrorException(
+                        HttpStatus.FORBIDDEN,
+                        ErrorCode.FORBIDDEN,
+                        "Core seeded demo rooms cannot be deactivated in public demo mode"
+                );
+            }
             Instant now = clock.instant();
             // Lock resource hierarchy root to coordinate with booking writes
             Long lockTargetId = resource.getLockTargetId();

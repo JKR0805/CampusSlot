@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -21,6 +22,7 @@ import org.testcontainers.utility.MountableFile;
 
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -32,15 +34,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
+@ActiveProfiles("test")
 @Import(AbstractIntegrationTest.TestClockConfig.class)
 public abstract class AbstractIntegrationTest {
 
     protected static final ZoneId CAMPUS_ZONE = ZoneId.of("Asia/Kolkata");
 
-    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+    protected static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16.6-alpine")
             .withDatabaseName("campusslot")
             .withUsername("postgres")
             .withPassword("postgres")
+            .withStartupTimeout(Duration.ofMinutes(2))
             .withEnv("CAMPUS_MIGRATOR_PASSWORD", "migrator_test_secret")
             .withEnv("CAMPUS_APP_PASSWORD", "app_test_secret")
             .withCopyFileToContainer(
@@ -103,7 +107,10 @@ public abstract class AbstractIntegrationTest {
         registry.add("spring.flyway.user", () -> "campus_migrator");
         registry.add("spring.flyway.password", () -> "migrator_test_secret");
         registry.add("campusslot.holds.sweeper-delay-ms", () -> "600000");
+        registry.add("campusslot.jwt.secret", () -> "test_jwt_secret_key_for_campusslot_integration_suite_64bytes_ok!");
         registry.add("campusslot.jwt.cookie-secure", () -> "false");
+        registry.add("campusslot.ai-parser.internal-token", () -> "test-internal-parser-token");
+        registry.add("campusslot.rate-limit.enabled", () -> "false");
         registry.add("spring.main.allow-bean-definition-overriding", () -> "true");
     }
 

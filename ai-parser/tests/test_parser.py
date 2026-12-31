@@ -1,8 +1,5 @@
 from __future__ import annotations
 
-import os
-from datetime import datetime
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -39,7 +36,7 @@ def test_health_no_auth_required(client: TestClient) -> None:
     assert resp.json() == {"status": "ok"}
 
 
-def test_parse_search_requires_internal_token(client: TestClient) -> None:
+def test_parse_search_requires_internal_token(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     resp = client.post(
         "/v1/parse-search",
         json={"query": "lab", "reference_datetime": REF_MONDAY, "timezone": "Asia/Kolkata"},
@@ -52,6 +49,24 @@ def test_parse_search_requires_internal_token(client: TestClient) -> None:
         headers={"X-Internal-Token": "wrong"},
     )
     assert resp_bad.status_code == 401
+
+    monkeypatch.delenv("INTERNAL_TOKEN", raising=False)
+    resp_unconfigured = client.post(
+        "/v1/parse-search",
+        json={"query": "lab", "reference_datetime": REF_MONDAY, "timezone": "Asia/Kolkata"},
+        headers=HEADERS,
+    )
+    assert resp_unconfigured.status_code == 503
+
+
+def test_request_id_header_is_propagated(client: TestClient) -> None:
+    resp = client.post(
+        "/v1/parse-search",
+        json={"query": "lab", "reference_datetime": REF_MONDAY, "timezone": "Asia/Kolkata"},
+        headers={**HEADERS, "X-Request-Id": "req-corr-12345"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Request-Id") == "req-corr-12345"
 
 
 def test_plan_section_5_golden_example(client: TestClient) -> None:
