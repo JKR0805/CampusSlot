@@ -14,6 +14,7 @@ import java.util.Map;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.matching;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -36,7 +37,6 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
     @DynamicPropertySource
     static void aiParserProps(DynamicPropertyRegistry registry) {
         registry.add("campusslot.ai-parser.base-url", WIREMOCK::baseUrl);
-        registry.add("campusslot.ai-parser.internal-token", () -> "wiremock-secret");
         registry.add("campusslot.ai-parser.timeout-ms", () -> "1500");
     }
 
@@ -50,7 +50,8 @@ class SmartSearchFaultToleranceIntegrationTest extends AbstractIntegrationTest {
         String facultyToken = loginAndGetAccessToken("faculty@vnrvjiet.in", "Campus@123");
 
         WIREMOCK.stubFor(WireMock.post(urlEqualTo("/v1/parse-search"))
-                .withHeader("X-Internal-Token", equalTo("wiremock-secret"))
+                .withHeader("X-Internal-Token", equalTo("test-internal-parser-token"))
+                .withHeader("X-Request-Id", matching(".+"))
                 .willReturn(aResponse()
                         .withHeader("Content-Type", "application/json")
                         .withBody("""
